@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-11-23-preencher-turno">
+<html lang="pt" data-stockos-ui="2026-11-30-preencher-topo">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -12014,7 +12014,9 @@ async function abrirPreencherTurno(opts) {
   document.getElementById('pt-overlay')?.remove();
   const ov = document.createElement('div');
   ov.id = 'pt-overlay';
-  ov.style.cssText = 'position:fixed;inset:0;z-index:1480;background:#0f172a;overflow:auto;-webkit-overflow-scrolling:touch';
+  // Começa abaixo da faixa do ambiente (Produção · UI …), que fica por cima.
+  const topo = parseInt(document.body.style.paddingTop, 10) || 0;
+  ov.style.cssText = `position:fixed;left:0;right:0;bottom:0;top:${topo}px;z-index:1480;background:#0f172a;overflow:auto;-webkit-overflow-scrolling:touch`;
   ov.innerHTML = '<div style="padding:60px;text-align:center;color:#94a3b8"><div class="spinner"></div><div style="margin-top:10px">A carregar…</div></div>';
   document.body.appendChild(ov);
   ov.addEventListener('input', ptOnInput);

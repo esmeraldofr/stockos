@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-11-30-preencher-topo">
+<html lang="pt" data-stockos-ui="2026-11-30-selects">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -5125,7 +5125,9 @@ function abrirSelectPesquisavel(sel) {
   if (document.getElementById('select-pesquisa-overlay')) return;
   const ov = document.createElement('div');
   ov.id = 'select-pesquisa-overlay';
-  ov.style.cssText = 'position:fixed;inset:0;background:rgba(2,6,23,0.78);z-index:1460;display:flex;align-items:flex-end;justify-content:center';
+  // Por cima de tudo: o select pode estar dentro de qualquer janela (modais
+  // até 9999, assistente «Preencher turno»…) — atrás dela ficava invisível.
+  ov.style.cssText = 'position:fixed;inset:0;background:rgba(2,6,23,0.78);z-index:10060;display:flex;align-items:flex-end;justify-content:center';
   const itens = [];
   const lerNos = (nos, grupo) => {
     for (const n of nos) {

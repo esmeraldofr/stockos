@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-11-30-ficha-stock">
+<html lang="pt" data-stockos-ui="2026-11-30-ficha-livre">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -11294,6 +11294,7 @@ const FICHA_CSS = `
   .a4doc .fx-pess { display:grid; grid-template-columns: repeat(3, 1fr); gap: 3px 10px; font-size: 9.5pt; }
   .a4doc .fx-ref { columns: 3; column-gap: 10px; font-size: 8pt; }
   .a4doc .fx-ref div { break-inside: avoid; border-bottom: 0.25pt dotted #999; display:flex; justify-content:space-between; gap: 6px; }
+  .a4doc .fx-livre div { border-bottom: 0.5pt solid #999; height: 6mm; display: flex; align-items: flex-end; color: #666; }
   .a4doc .fx-nota { font-size: 8pt; color: #444; margin: -2px 0 4px; }
   .a4doc .fx-quebra { break-before: page; page-break-before: always; }
   .a4doc .fx-obs div { height: 6.5mm; border-bottom: 0.5pt solid #999; }
@@ -11318,6 +11319,12 @@ async function dadosFichaTurno() {
     folha: ((t && t.stock) || []).map((r) => ({ nome: r.produto_nome, categoria: r.categoria || 'outro',
       enc: r.encontrado != null && r.encontrado !== '' ? parseFloat(r.encontrado) : null }))
       .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt')),
+    get folhaCompleta() {
+      const ja = new Set(this.folha.map((p) => String(p.nome).trim().toLowerCase()));
+      const extra = this.venda.filter((p) => !ja.has(String(p.nome).trim().toLowerCase()))
+        .map((p) => ({ nome: p.nome, categoria: p.categoria || 'outro', enc: null }));
+      return this.folha.concat(extra).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt'));
+    },
     encFino: fbRow && fbRow.encontrado != null && fbRow.encontrado !== '' ? parseFloat(fbRow.encontrado) : null,
     cfg: finoCfg()
   };
@@ -11331,7 +11338,7 @@ function fichaManualHtml(d) {
   // Tabela do Stock (como na aba 📊 Stock) + coluna Venda.
   const cats = { menu: 'Menu', ingredientes: 'Ingredientes', bebida: 'Bebidas' };
   const grupos = {};
-  d.folha.forEach((p) => { const g = cats[p.categoria] ? p.categoria : 'outro'; (grupos[g] = grupos[g] || []).push(p); });
+  d.folhaCompleta.forEach((p) => { const g = cats[p.categoria] ? p.categoria : 'outro'; (grupos[g] = grupos[g] || []).push(p); });
   const linhaVazia = '<tr class="fx-p"><td></td><td></td><td></td><td></td><td></td><td></td></tr>';
   const stockHtml = `<table><thead><tr><th>Produto</th><th style="width:20mm">Encontrado</th><th style="width:18mm">Entrada</th><th style="width:18mm">Saída</th><th style="width:20mm">Deixado</th><th style="width:20mm">Venda</th></tr></thead><tbody>
       ${['menu', 'ingredientes', 'bebida', 'outro'].filter((g) => grupos[g]).map((g) => `<tr class="fx-cat"><td colspan="6">${cats[g] || 'Outros'}</td></tr>`
@@ -11345,7 +11352,7 @@ function fichaManualHtml(d) {
     <div class="fx-cab"><div>Data: <b>${d.data ? xlDataPt(d.data) : ''}</b></div><div>Turno: <b>${e(d.turno)}</b></div><div>Responsável:</div></div>
 
     <h2>1. Quem trabalhou</h2>
-    <div class="fx-pess">${d.pessoas.map((n) => `<div>${chk(e(n))}</div>`).join('') || '<div>(escrever os nomes)</div>'}<div>${chk('Outro: ____________')}</div></div>
+    <div class="fx-pess fx-livre">${'<div>Nome:</div>'.repeat(6)}</div>
 
     <h2>2. Stock</h2>
     <div class="fx-nota">Encontrado já vem do turno anterior. Venda = Encontrado + Entrada − Saída − Deixado.</div>
@@ -11389,11 +11396,11 @@ function fichaManualXlsx(d) {
   const vaz = (n, cols) => Array.from({ length: n }, (_, i) => [i + 1, ...Array(cols).fill('')]);
   const cats = { menu: 'Menu', ingredientes: 'Ingredientes', bebida: 'Bebidas' };
   const grupos = {};
-  d.folha.forEach((p) => { const g = cats[p.categoria] ? p.categoria : 'outro'; (grupos[g] = grupos[g] || []).push(p); });
+  d.folhaCompleta.forEach((p) => { const g = cats[p.categoria] ? p.categoria : 'outro'; (grupos[g] = grupos[g] || []).push(p); });
   const linhas = [
     [xlTitulo(`${d.loja} — Ficha do turno`)],
     ['Data', d.data ? xlDataPt(d.data) : '', 'Turno', d.turno, 'Responsável', ''], [],
-    sub('1. Quem trabalhou (marcar com X)'), [H('Nome'), H('Trabalhou')], ...d.pessoas.map((n) => [n, '']), [],
+    sub('1. Quem trabalhou'), [H('Nome'), H('Função / notas')], ...Array.from({ length: 6 }, () => ['', '']), [],
     sub('2. Stock (Venda = Encontrado + Entrada − Saída − Deixado)'), [H('Produto'), H('Encontrado'), H('Entrada'), H('Saída'), H('Deixado'), H('Venda')],
     ...['menu', 'ingredientes', 'bebida', 'outro'].filter((g) => grupos[g]).flatMap((g) => [[{ v: cats[g] || 'Outros', b: true, fundo: 'D9D9D9' }], ...grupos[g].map((p) => [p.nome, p.enc != null ? p.enc : '', '', '', '', ''])]),
     [{ v: 'Produtos novos (escrever o nome)', b: true, fundo: 'D9D9D9' }], ...Array.from({ length: 4 }, () => ['', '', '', '', '', '']), [],

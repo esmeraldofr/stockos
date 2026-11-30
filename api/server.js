@@ -5891,7 +5891,7 @@ app.put('/api/turnos/:id/fino-calc', auth, async (req, res) => {
     const ant = await query(`SELECT v FROM stockos_meta WHERE k=$1`, [k]).then((r) => (r.rows.length ? JSON.parse(r.rows[0].v) : {})).catch(() => ({}));
     // Só os campos enviados mudam (a calculadora e o desperdício gravam em separado).
     const dados = { ...ant, guardado_em: new Date().toISOString(), guardado_por: (req.user && req.user.nome) || '' };
-    ['encontrado', 'trocas', 'retirado', 'agora', 'desperdicio'].forEach((c) => { if (c in b) dados[c] = n(b[c]); });
+    ['encontrado', 'trocas', 'retirado', 'agora', 'desperdicio', 'copos_manual', 'valor_manual'].forEach((c) => { if (c in b) dados[c] = n(b[c]); });
     await query(`INSERT INTO stockos_meta (k,v) VALUES ($1,$2) ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v`,
       [`fino_calc:t${parseInt(req.params.id, 10) || 0}`, JSON.stringify(dados)]);
     res.json(dados);

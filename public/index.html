@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-11-30-ficha-livre">
+<html lang="pt" data-stockos-ui="2026-11-30-fino-manual">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -3746,7 +3746,8 @@ async function loadTurno() {
     const reabrirBtn = !isAberto && isAdminUser
       ? `<button type="button" class="btn btn-ghost btn-sm" style="margin-left:8px" onclick="reabrirTurno(event, '${turno.id}')">Reabrir</button>`
       : '';
-    const preencherBtn = isAberto || isAdminUser
+    // Só turnos abertos (fechado não se preenche — nem pelo admin).
+    const preencherBtn = isAberto
       ? `<button type="button" class="btn btn-primary btn-sm" style="margin-right:6px" title="Preencher tudo deste turno de uma vez" onclick="runAction(event, () => abrirPreencherTurno({ data: S.date, nome: '${turno.nome}' }))">📝 Preencher turno</button>`
       : '';
     show('turno-header-actions', isAberto
@@ -10670,6 +10671,8 @@ function linhasFinoTurno(sec) {
     [{ v: 'Kg vendidos (barris)', b: true }, { v: fr.kgVend, b: true }],
     ['Fino desperdiçado', fr.desperdicio ? -fr.desperdicio : 0],
     [{ v: `Copos vendidos (÷ ${fmtNum(fr.kgCopo)} kg)`, b: true }, { v: fr.coposVend, b: true }],
+    ...(fr.coposManual != null ? [['Copos contados (manual)', fr.coposManual]] : []),
+    ...(fr.valorManual != null ? [['Valor do fino contado (Kz, manual)', fr.valorManual]] : []),
     [],
     [XL_H('Vendido no balcão'), XL_H('Qtd'), XL_H('Kg por unid.'), XL_H('Kg'), XL_H('Valor (Kz)')],
     ...fr.vendas.map((x) => [x.nome, x.qtd, x.kgc, x.kg, x.valor]),
@@ -10941,6 +10944,8 @@ function talaoTurnoLinhas(sec, W) {
       addLR('Kg vendidos (barris)', `${tlFmtNum(fr.kgVend)} kg`, 'b');
       if (fr.desperdicio) addLR('Desperdicado', `-${tlFmtNum(fr.desperdicio)} kg`);
       addLR(`Copos (/${tlFmtNum(fr.kgCopo)})`, `${tlFmtNum(fr.coposVend)}`, 'b');
+      if (fr.coposManual != null) addLR('Copos contados (manual)', tlFmtNum(fr.coposManual));
+      if (fr.valorManual != null) addLR('Valor contado (manual)', tlKz(fr.valorManual));
       add('-'.repeat(W));
       if (fr.vendas.length) tabela([{ h: 'Balcao', flex: true }, { h: 'Qtd', al: 'r' }, { h: 'Kg', al: 'r' }, { h: 'Valor', al: 'r' }],
         fr.vendas.map((x) => ({ c: [x.nome, tlFmtNum(x.qtd), tlFmtNum(x.kg), tlFmtNum(x.valor)] })).concat([{ c: ['Total balcao', '', tlFmtNum(fr.kgBalcao), tlFmtNum(fr.valorBalcao)], s: 'b' }]));
@@ -11273,19 +11278,24 @@ async function abrirFolhaA4Turno() {
 // As mesmas secções do «📝 Preencher turno», pela mesma ordem — depois
 // passa-se para o sistema secção a secção. Folha A4 (imprimir / PDF) ou Excel.
 const FICHA_CSS = `
-  .a4doc.fx { font-size: 7.5pt; line-height: 1.2; }
-  .a4doc.fx h1 { font-size: 12pt; }
-  .a4doc.fx .a4-sub, .a4doc.fx .fx-nota { font-size: 7pt; }
-  .a4doc.fx h2 { font-size: 9pt; margin: 8px 0 3px; }
-  .a4doc.fx h3 { font-size: 8pt; margin: 5px 0 2px; }
-  .a4doc.fx th { font-size: 6.5pt; padding: 1px 3px; }
-  .a4doc.fx td { padding: 1px 3px; font-size: 7.5pt; }
-  .a4doc.fx .fx-cab { font-size: 8.5pt; }
-  .a4doc.fx .fx-pess { font-size: 8pt; }
-  .a4doc.fx .fx-ref { font-size: 7pt; }
-  .a4doc.fx .a4-ass { margin-top: 22px; }
-  .a4doc.fx .a4-ass div { font-size: 7.5pt; }
-  .a4doc.fx tr.fx-p td { height: 5mm; }
+  .a4doc.fx { font-size: 6.5pt; line-height: 1.15; }
+  .a4doc.fx h1 { font-size: 10.5pt; margin: 0; }
+  .a4doc.fx .a4-sub, .a4doc.fx .fx-nota { font-size: 6pt; margin: 0 0 2px; }
+  .a4doc.fx h2 { font-size: 8pt; margin: 5px 0 2px; padding-bottom: 1px; border-bottom-width: 1pt; }
+  .a4doc.fx h3 { font-size: 7pt; margin: 3px 0 1px; }
+  .a4doc.fx th { font-size: 5.8pt; padding: 0.5px 2px; }
+  .a4doc.fx td { padding: 0 2px; font-size: 6.5pt; }
+  .a4doc.fx table { margin: 0 0 3px; }
+  .a4doc.fx .fx-cab { font-size: 7.5pt; margin: 2px 0 3px; }
+  .a4doc.fx .fx-pess { font-size: 6.5pt; }
+  .a4doc.fx .a4-ass { margin-top: 14px; }
+  .a4doc.fx .a4-ass div { font-size: 6.5pt; }
+  .a4doc.fx tr.fx-p td, .a4doc.fx tr.fx-l td { height: 3.6mm; line-height: 1.05; }
+  .a4doc.fx tr.fx-cat td { line-height: 1.05; }
+  .a4doc.fx .fx-livre div { height: 4.2mm; }
+  .a4doc.fx .fx-obs div { height: 5mm; }
+  .a4doc.fx .fx-2col { display: flex; gap: 6px; align-items: flex-start; }
+  .a4doc.fx .fx-2col > div { flex: 1; min-width: 0; }
   .a4doc.fx tr.fx-cat td { background: #D9D9D9; font-weight: bold; height: auto; }
   .a4doc .fx-cab { display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px 14px; margin: 4px 0 6px; font-size: 10pt; }
   .a4doc .fx-cab div { border-bottom: 0.75pt solid #000; padding: 2px 0; }
@@ -11323,7 +11333,7 @@ async function dadosFichaTurno() {
       const ja = new Set(this.folha.map((p) => String(p.nome).trim().toLowerCase()));
       const extra = this.venda.filter((p) => !ja.has(String(p.nome).trim().toLowerCase()))
         .map((p) => ({ nome: p.nome, categoria: p.categoria || 'outro', enc: null }));
-      return this.folha.concat(extra).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt'));
+      return this.folha.concat(extra).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt', { numeric: true }));
     },
     encFino: fbRow && fbRow.encontrado != null && fbRow.encontrado !== '' ? parseFloat(fbRow.encontrado) : null,
     cfg: finoCfg()
@@ -11331,24 +11341,34 @@ async function dadosFichaTurno() {
 }
 function fichaManualHtml(d) {
   const e = escapeHtml;
-  const vazias = (n, cols) => Array.from({ length: n }, (_, i) => `<tr class="fx-l"><td style="width:7mm;text-align:center;color:#666">${i + 1}</td>${cols.map(() => '<td></td>').join('')}</tr>`).join('');
-  const tab = (cab, n, larg) => `<table><thead><tr><th style="width:7mm">Nº</th>${cab.map((c, i) => `<th${larg && larg[i] ? ` style="width:${larg[i]}"` : ''}>${c}</th>`).join('')}</tr></thead><tbody>${vazias(n, cab)}</tbody></table>`;
-  const chk = (t) => `<span class="fx-chk"></span>${t}`;
+  const vazias = (n, cols) => Array.from({ length: n }, (_, i) => `<tr class="fx-l"><td style="width:4mm;text-align:center;color:#666">${i + 1}</td>${cols.map(() => '<td></td>').join('')}</tr>`).join('');
+  const tab = (cab, n, larg) => `<table><thead><tr><th style="width:4mm">Nº</th>${cab.map((c, i) => `<th${larg && larg[i] ? ` style="width:${larg[i]}"` : ''}>${c}</th>`).join('')}</tr></thead><tbody>${vazias(n, cab)}</tbody></table>`;
   const c = d.cfg;
-  // Tabela do Stock (como na aba 📊 Stock) + coluna Venda.
+  // Tabela do Stock em DUAS colunas lado a lado (metade das linhas em cada).
   const cats = { menu: 'Menu', ingredientes: 'Ingredientes', bebida: 'Bebidas' };
   const grupos = {};
   d.folhaCompleta.forEach((p) => { const g = cats[p.categoria] ? p.categoria : 'outro'; (grupos[g] = grupos[g] || []).push(p); });
-  const linhaVazia = '<tr class="fx-p"><td></td><td></td><td></td><td></td><td></td><td></td></tr>';
-  const stockHtml = `<table><thead><tr><th>Produto</th><th style="width:20mm">Encontrado</th><th style="width:18mm">Entrada</th><th style="width:18mm">Saída</th><th style="width:20mm">Deixado</th><th style="width:20mm">Venda</th></tr></thead><tbody>
-      ${['menu', 'ingredientes', 'bebida', 'outro'].filter((g) => grupos[g]).map((g) => `<tr class="fx-cat"><td colspan="6">${cats[g] || 'Outros'}</td></tr>`
-        + grupos[g].map((p) => `<tr class="fx-p"><td>${e(p.nome)}</td><td style="text-align:right;color:#444">${p.enc != null ? tlMil(fmtNum(p.enc)) : ''}</td><td></td><td></td><td></td><td></td></tr>`).join('')).join('')}
-      <tr class="fx-cat"><td colspan="6">Produtos novos (escrever o nome)</td></tr>
-      ${linhaVazia.repeat(4)}
-    </tbody></table>`;
+  const linhasStock = [];
+  const catDe = [];
+  const catRow = (t) => `<tr class="fx-cat"><td colspan="6">${t}</td></tr>`;
+  ['menu', 'ingredientes', 'bebida', 'outro'].filter((g) => grupos[g]).forEach((g) => {
+    linhasStock.push(catRow(cats[g] || 'Outros')); catDe.push(null);
+    grupos[g].forEach((p) => catDe.push(cats[g] || 'Outros'));
+    grupos[g].forEach((p) => linhasStock.push(`<tr class="fx-p"><td>${e(p.nome)}</td><td style="text-align:right;color:#444">${p.enc != null ? tlMil(fmtNum(p.enc)) : ''}</td><td></td><td></td><td></td><td></td></tr>`));
+  });
+  linhasStock.push(catRow('Produtos novos')); catDe.push(null);
+  for (let k = 0; k < 4; k++) { linhasStock.push('<tr class="fx-p"><td></td><td></td><td></td><td></td><td></td><td></td></tr>'); catDe.push('Produtos novos'); }
+  let meio = Math.ceil(linhasStock.length / 2);
+  // Categoria nunca fica sozinha no fundo da coluna da esquerda.
+  if (catDe[meio - 1] === null) meio--;
+  const direita = linhasStock.slice(meio);
+  // A coluna da direita a meio de uma categoria repete o nome dela.
+  if (catDe[meio]) direita.unshift(catRow(`${catDe[meio]} (cont.)`));
+  const cabStock = '<thead><tr><th>Produto</th><th style="width:9mm">Enc.</th><th style="width:8mm">Ent.</th><th style="width:8mm">Saí.</th><th style="width:9mm">Deix.</th><th style="width:9mm">Venda</th></tr></thead>';
+  const meiaTabela = (rows) => `<div><table>${cabStock}<tbody>${rows.join('')}</tbody></table></div>`;
+  const kv = (linhas) => `<table class="a4-kv" style="width:100%">${linhas.map(([a, b]) => `<tr class="fx-l"><td style="width:62%">${a}</td><td>${b || ''}</td></tr>`).join('')}</table>`;
   return `<div class="a4doc fx">
     <h1>${e(d.loja)} — Ficha do turno</h1>
-    <div class="a4-sub">Preencher à mão e depois passar para o sistema em «📝 Preencher turno».</div>
     <div class="fx-cab"><div>Data: <b>${d.data ? xlDataPt(d.data) : ''}</b></div><div>Turno: <b>${e(d.turno)}</b></div><div>Responsável:</div></div>
 
     <h2>1. Quem trabalhou</h2>
@@ -11356,36 +11376,28 @@ function fichaManualHtml(d) {
 
     <h2>2. Stock</h2>
     <div class="fx-nota">Encontrado já vem do turno anterior. Venda = Encontrado + Entrada − Saída − Deixado.</div>
-    ${stockHtml}
+    <div class="fx-2col">${meiaTabela(linhasStock.slice(0, meio))}${meiaTabela(direita)}</div>
 
-    <h2>3. Fino Barril</h2>
-    <div class="fx-nota">Vasilhame ${fmtNum(c.tara)} kg · barril selado ${fmtNum(c.cheio)} kg · barril do meio ${FINO_KG_BARRIL_MEIO} kg · copo ${fmtNum(c.kg_copo)} kg.</div>
-    <table class="a4-kv" style="width:100%">
-      <tr class="fx-l"><td style="width:55%">Peso do barril encontrado (kg)</td><td>${d.encFino != null ? `<b>${fmtNum(d.encFino)}</b> (do turno anterior)` : ''}</td></tr>
-      <tr class="fx-l"><td>⚖️ Peso do barril deixado — pesar no fim (kg)</td><td></td></tr>
-      <tr class="fx-l"><td>🗑️ Fino desperdiçado (kg)</td><td></td></tr>
-      <tr class="fx-l"><td>Barris selados contados (novos, por usar)</td><td></td></tr>
-      <tr class="fx-l"><td>Trocas de barril (quantas)</td><td></td></tr>
-    </table>
-    <h3>OBS do Fino Barril</h3>
-    <div class="fx-obs"><div></div><div></div><div></div></div>
+    <div class="fx-2col">
+      <div><h2>3. Fino Barril</h2>
+        <div class="fx-nota">Vasilhame ${fmtNum(c.tara)} kg · selado ${fmtNum(c.cheio)} kg · barril do meio ${FINO_KG_BARRIL_MEIO} kg · copo ${fmtNum(c.kg_copo)} kg</div>
+        ${kv([['Peso do barril encontrado (kg)', d.encFino != null ? `<b>${fmtNum(d.encFino)}</b> (turno anterior)` : ''], ['⚖️ Peso do barril deixado (kg)'], ['🗑️ Fino desperdiçado (kg)'], ['Barris selados contados'], ['Trocas de barril (quantas)'], ['🍺 Copos de fino vendidos'], ['💰 Valor vendido de Fino (Kz)']])}</div>
+      <div><h2>6. Caixa (contado no fecho)</h2>
+        <div class="fx-nota">Guardar o recibo de fecho do TPA.</div>
+        ${kv([['TPA (Kz)'], ['Transferência (Kz)'], ['Dinheiro na gaveta (Kz)']])}</div>
+    </div>
 
-    <h2>4. Entradas e saídas de produtos</h2>
-    <div class="fx-nota">Tipo: A = Entrada do armazém · C = Compra (pago da caixa) · P = Saída / perda.</div>
-    ${tab(['Produto', 'Tipo', 'Quantidade', 'Preço pago (Kz)', 'Nota'], 8, ['', '14mm', '22mm', '26mm', '40mm'])}
+    <div class="fx-2col">
+      <div><h2>4. Entradas e saídas de produtos</h2>
+        <div class="fx-nota">Tipo: A = armazém · C = compra (pago da caixa) · P = saída / perda</div>
+        ${tab(['Produto', 'Tipo', 'Qtd', 'Preço (Kz)'], 4, ['', '8mm', '10mm', '15mm'])}</div>
+      <div><h2>5. Entradas e saídas de dinheiro</h2>
+        <div class="fx-nota">S = saída · E = entrada</div>
+        ${tab(['S/E', 'Descrição', 'Valor (Kz)'], 4, ['8mm', '', '16mm'])}</div>
+    </div>
 
-    <h2>5. Entradas e saídas de dinheiro</h2>
-    ${tab(['Saída / Entrada', 'Descrição', 'Valor (Kz)'], 6, ['28mm', '', '30mm'])}
-
-    <h2>6. Caixa (contado no fecho)</h2>
-    <table class="a4-kv" style="width:100%">
-      <tr class="fx-l"><td style="width:55%">TPA (Kz) — guardar o recibo de fecho</td><td></td></tr>
-      <tr class="fx-l"><td>Transferência (Kz)</td><td></td></tr>
-      <tr class="fx-l"><td>Dinheiro na gaveta (Kz)</td><td></td></tr>
-    </table>
-
-    <h2>7. Observações</h2>
-    <div class="fx-obs"><div></div><div></div><div></div><div></div></div>
+    <h2>7. Observações (incluindo o Fino Barril)</h2>
+    <div class="fx-obs"><div></div><div></div></div>
 
     <div class="a4-ass"><div>Responsável do turno</div><div>Quem passou para o sistema · data</div></div>
   </div>`;
@@ -11404,7 +11416,7 @@ function fichaManualXlsx(d) {
     sub('2. Stock (Venda = Encontrado + Entrada − Saída − Deixado)'), [H('Produto'), H('Encontrado'), H('Entrada'), H('Saída'), H('Deixado'), H('Venda')],
     ...['menu', 'ingredientes', 'bebida', 'outro'].filter((g) => grupos[g]).flatMap((g) => [[{ v: cats[g] || 'Outros', b: true, fundo: 'D9D9D9' }], ...grupos[g].map((p) => [p.nome, p.enc != null ? p.enc : '', '', '', '', ''])]),
     [{ v: 'Produtos novos (escrever o nome)', b: true, fundo: 'D9D9D9' }], ...Array.from({ length: 4 }, () => ['', '', '', '', '', '']), [],
-    sub('3. Fino Barril'), ['Peso do barril encontrado (kg)', d.encFino != null ? d.encFino : ''], ['Peso do barril deixado (kg)', ''], ['Fino desperdiçado (kg)', ''], ['Barris selados contados', ''], ['Trocas de barril (quantas)', ''],
+    sub('3. Fino Barril'), ['Peso do barril encontrado (kg)', d.encFino != null ? d.encFino : ''], ['Peso do barril deixado (kg)', ''], ['Fino desperdiçado (kg)', ''], ['Barris selados contados', ''], ['Trocas de barril (quantas)', ''], ['Copos de fino vendidos', ''], ['Valor vendido de Fino (Kz)', ''],
     [{ v: 'OBS do Fino Barril', b: true }], [''], [''], [],
     sub('4. Entradas e saídas de produtos (A = armazém, C = compra, P = perda)'), [H('Nº'), H('Produto'), H('Tipo'), H('Quantidade'), H('Preço pago (Kz)'), H('Nota')], ...vaz(10, 5), [],
     sub('5. Entradas e saídas de dinheiro'), [H('Nº'), H('Saída / Entrada'), H('Descrição'), H('Valor (Kz)')], ...vaz(8, 3), [],
@@ -12182,7 +12194,6 @@ async function reabrirTurno(ev, id) {
 // data e turno). Grava pelas MESMAS rotas das abas (pedidos, entradas,
 // caixa…), cada registo com client_ref fixo — repetir não duplica.
 const PT_DRAFT_KEY = 'stockos.preencherTurno';
-const PT_MODO_KEY = 'stockos.preencherTurnoModo';
 const PT_PASSOS = [
   { k: 'turno', t: 'Turno' }, { k: 'equipa', t: 'Quem trabalhou' }, { k: 'pedidos', t: 'Pedidos' },
   { k: 'fino', t: 'Fino Barril' }, { k: 'stock', t: 'Produtos' }, { k: 'dinheiro', t: 'Dinheiro' }, { k: 'caixa', t: 'Caixa' },
@@ -12194,7 +12205,7 @@ let PT = null;
 function ptChave() { return `${PT_DRAFT_KEY}:${lojaAtivaId()}:${PT.data}:${PT.nome}`; }
 function ptGuardarRascunho() {
   if (!PT || !PT.data || !PT.nome) return;
-  const r = { equipa: PT.equipa, pedidos: PT.pedidos, trocas: PT.trocas, finoDeixado: PT.finoDeixado, finoDesp: PT.finoDesp, stockMovs: PT.stockMovs, dinheiroMovs: PT.dinheiroMovs,
+  const r = { equipa: PT.equipa, pedidos: PT.pedidos, trocas: PT.trocas, finoDeixado: PT.finoDeixado, finoDesp: PT.finoDesp, finoCopos: PT.finoCopos, finoValor: PT.finoValor, stockMovs: PT.stockMovs, dinheiroMovs: PT.dinheiroMovs,
     caixa: PT.caixa, notas: PT.notas, notasAdmin: PT.notasAdmin, done: PT.done, mexeu: PT.mexeu };
   try { localStorage.setItem(ptChave(), JSON.stringify(r)); } catch (_) {}
 }
@@ -12208,10 +12219,10 @@ async function abrirPreencherTurno(opts) {
   opts = opts || {};
   PT = {
     data: String(opts.data || S.date || luandaTodayStr()).slice(0, 10), nome: opts.nome || '',
-    passo: opts.nome ? 1 : 0, fixo: !!opts.nome, modo: (() => { try { return localStorage.getItem(PT_MODO_KEY) === 'pagina' ? 'pagina' : 'passos'; } catch (_) { return 'passos'; } })(),
+    passo: opts.nome ? 1 : 0, fixo: !!opts.nome,
     produtos: [], pessoas: [], promotores: [], turno: null, existentes: null,
     equipa: [], pedidos: [], trocas: [], stockMovs: [], dinheiroMovs: [], caixa: { tpa: '', transf: '', din: '' }, notas: '', notasAdmin: '',
-    done: {}, mexeu: {}, tpaFoto: null, aGravar: false, msg: '', ok: false, turnoFull: null, finoDeixado: '', finoDesp: ''
+    done: {}, mexeu: {}, tpaFoto: null, aGravar: false, msg: '', ok: false, turnoFull: null, finoDeixado: '', finoDesp: '', finoCopos: '', finoValor: ''
   };
   document.getElementById('pt-overlay')?.remove();
   const ov = document.createElement('div');
@@ -12243,7 +12254,7 @@ async function abrirPreencherTurno(opts) {
 
 /** Turno da data/nome escolhidos (se já existe) + rascunho guardado. */
 async function ptCarregarTurno() {
-  PT.turno = null; PT.existentes = null; PT.turnoFull = null; PT.finoDeixado = ''; PT.finoDesp = '';
+  PT.turno = null; PT.existentes = null; PT.turnoFull = null; PT.finoDeixado = ''; PT.finoDesp = ''; PT.finoCopos = ''; PT.finoValor = '';
   PT.equipa = []; PT.pedidos = []; PT.trocas = []; PT.stockMovs = []; PT.dinheiroMovs = [];
   PT.caixa = { tpa: '', transf: '', din: '' }; PT.notas = ''; PT.notasAdmin = ''; PT.done = {}; PT.mexeu = {}; PT.tpaFoto = null; PT.ok = false; PT.msg = '';
   if (!PT.data || !PT.nome) return;
@@ -12271,6 +12282,8 @@ async function ptCarregarTurno() {
     if (fbRow && fbRow.deixado != null && fbRow.deixado !== '') PT.finoDeixado = String(parseFloat(fbRow.deixado));
     const fc = await api('GET', `/turnos/${t.id}/fino-calc`).catch(() => ({}));
     if (fc && parseFloat(fc.desperdicio) > 0) PT.finoDesp = String(parseFloat(fc.desperdicio));
+    if (fc && fc.copos_manual != null) PT.finoCopos = String(fc.copos_manual);
+    if (fc && fc.valor_manual != null) PT.finoValor = String(fc.valor_manual);
   }
   const r = ptLerRascunho();
   if (r) {
@@ -12284,6 +12297,7 @@ async function ptCarregarTurno() {
     if (PT.mexeu.notasAdmin) PT.notasAdmin = r.notasAdmin || '';
     if (PT.mexeu.finoDeix) PT.finoDeixado = r.finoDeixado ?? '';
     if (PT.mexeu.finoDesp) PT.finoDesp = r.finoDesp ?? '';
+    if (PT.mexeu.finoMan) { PT.finoCopos = r.finoCopos ?? ''; PT.finoValor = r.finoValor ?? ''; }
   }
 }
 
@@ -12368,7 +12382,7 @@ function ptSecTurno() {
   const est = !PT.nome ? '' : !t
     ? '<div class="alert" style="margin-top:10px;background:rgba(59,130,246,.12);border:1px solid rgba(59,130,246,.4);color:#bfdbfe">Este turno ainda não existe — é aberto ao gravar.</div>'
     : `<div style="margin-top:10px;font-size:13px;color:#cbd5e1">Turno já existe · ${t.estado === 'aberto' ? '<span class="badge badge-green">Aberto</span>' : '<span class="badge badge-grey">Fechado</span>'}
-        ${t.estado !== 'aberto' ? `<div style="font-size:12px;color:#fbbf24;margin-top:6px">${S.user?.role === 'admin' ? 'Está fechado: ao gravar, o turno é reaberto (só admin) para receber os registos.' : 'Está fechado — só o admin pode acrescentar registos.'}</div>` : ''}
+        ${t.estado !== 'aberto' ? '<div style="font-size:12px;color:#f87171;margin-top:6px">Este turno está fechado — não pode ser preenchido.</div>' : ''}
         ${PT.existentes ? `<div style="font-size:12px;color:#94a3b8;margin-top:6px">Já registado: ${PT.existentes.pedidos.length} pedido(s), ${PT.existentes.entradas.length} movimento(s) de produtos, ${PT.existentes.saidas.length} de dinheiro. O que acrescentares aqui soma-se a isso.</div>` : ''}
       </div>`;
   return `
@@ -12489,6 +12503,8 @@ function ptSecFino() {
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px">
       <div><label style="${PT_LBL}">⚖️ Peso do barril deixado (kg)</label><input type="number" inputmode="decimal" min="0" step="any" data-pt="fino-deix" value="${escapeHtml(String(PT.finoDeixado ?? ''))}" placeholder="pesa no fim do turno" style="${PT_IN}"></div>
       <div><label style="${PT_LBL}">🗑️ Fino desperdiçado (kg)</label><input type="number" inputmode="decimal" min="0" step="any" data-pt="fino-desp" value="${escapeHtml(String(PT.finoDesp ?? ''))}" placeholder="0" style="${PT_IN}"></div>
+      <div><label style="${PT_LBL}">🍺 Copos de fino vendidos (contagem manual)</label><input type="number" inputmode="decimal" min="0" step="any" data-pt="fino-copos" value="${escapeHtml(String(PT.finoCopos ?? ''))}" placeholder="copos" style="${PT_IN}"></div>
+      <div><label style="${PT_LBL}">💰 Valor do fino vendido (Kz, manual)</label><input type="number" inputmode="decimal" min="0" step="any" data-pt="fino-valor" value="${escapeHtml(String(PT.finoValor ?? ''))}" placeholder="Kz" style="${PT_IN}"></div>
     </div>
     <div id="pt-fino-rel" style="margin-top:14px;border-top:1px solid #334155;padding-top:10px;font-size:13px;line-height:1.75">
       <div style="font-weight:700;color:#cbd5e1;margin-bottom:4px">📋 Relatório do Fino Barril</div>
@@ -12550,27 +12566,12 @@ function ptSecObs() {
     ${isAdmin ? `<label style="${PT_LBL};margin-top:10px">🛡️ Observações do admin</label>
     <textarea data-pt="notasAdmin" rows="3" style="${PT_IN};resize:vertical;border-color:#7c3aed">${escapeHtml(PT.notasAdmin || '')}</textarea>` : ''}`;
 }
+/** Fim da página: mensagem e o botão «💾 Gravar tudo» (sem resumo). */
 function ptResumo() {
-  const pend = (arr) => arr.filter((x) => !PT.done[x.ref]).length;
-  const linhas = [
-    ['Turno', PT.nome ? `${turnoLabel(PT.nome)} · ${xlDataPt(PT.data)}${PT.turno ? '' : ' (novo)'}` : '— falta escolher —'],
-    ['Quem trabalhou', PT.equipa.length ? PT.pessoas.filter((p) => PT.equipa.includes(String(p.id))).map((p) => p.nome).join(', ') : '— ninguém —'],
-    ['Pedidos novos', `${pend(PT.pedidos)} (≈ ${fmt(PT.pedidos.filter((p) => !PT.done[p.ref]).reduce((a, p) => a + ptTotalPedido(p), 0))})`],
-    ['Trocas de barril', String(pend(PT.trocas))],
-    ['Fino Barril', `deixado ${PT.finoDeixado !== '' ? fmtNum(ptNum(PT.finoDeixado)) + ' kg' : '—'} · desperdiçado ${fmtNum(ptNum(PT.finoDesp) || 0)} kg`],
-    ['Movimentos de produtos', String(pend(PT.stockMovs))],
-    ['Movimentos de dinheiro', String(pend(PT.dinheiroMovs))],
-    ['Caixa', `TPA ${fmt(ptNum(PT.caixa.tpa) || 0)} · Transf. ${fmt(ptNum(PT.caixa.transf) || 0)} · Dinheiro ${fmt(ptNum(PT.caixa.din) || 0)}`],
-    ['Observações', (PT.notas || '').trim() ? 'sim' : '—']
-  ];
-  return `<div style="border:1px solid #334155;border-radius:10px;overflow:hidden">${linhas.map(([a, b]) => `
-      <div style="display:grid;grid-template-columns:150px 1fr;gap:8px;padding:8px 10px;border-bottom:1px solid #1e293b;font-size:14px"><span style="color:#94a3b8">${a}</span><span style="color:#f1f5f9">${escapeHtml(b)}</span></div>`).join('')}</div>
-    <div style="margin-top:12px;border:1px solid #334155;border-radius:10px;padding:10px">
-      <div style="font-weight:700;color:#cbd5e1;margin-bottom:6px">📊 Resumo dos pedidos</div>${ptResumoPedidosHtml()}</div>
-    ${PT.msg ? `<div class="alert ${PT.ok ? 'alert-success' : 'alert-error'}" style="margin-top:10px;white-space:pre-wrap">${escapeHtml(PT.msg)}</div>` : ''}
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
-      <button type="button" class="btn btn-success" style="flex:1;padding:12px;font-weight:700" data-pt-acao="gravar"${PT.aGravar || !PT.nome ? ' disabled' : ''}>${PT.aGravar ? 'A gravar…' : '💾 Gravar tudo'}</button>
-      ${PT.ok && PT.turno ? `<button type="button" class="btn btn-primary" style="flex:1;padding:12px" data-pt-acao="ver-turno">Abrir o turno (ver / fechar)</button>` : ''}
+  return `${PT.msg ? `<div class="alert ${PT.ok ? 'alert-success' : 'alert-error'}" style="margin-bottom:10px;white-space:pre-wrap">${escapeHtml(PT.msg)}</div>` : ''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="button" class="btn btn-success" style="flex:1;padding:14px;font-weight:700;font-size:15px" data-pt-acao="gravar"${PT.aGravar || !PT.nome || (PT.turno && PT.turno.estado !== 'aberto') ? ' disabled' : ''}>${PT.aGravar ? 'A gravar…' : '💾 Gravar tudo'}</button>
+      ${PT.ok && PT.turno ? `<button type="button" class="btn btn-primary" style="flex:1;padding:14px" data-pt-acao="ver-turno">Abrir o turno (ver / fechar)</button>` : ''}
     </div>`;
 }
 
@@ -12578,29 +12579,24 @@ function ptRender() {
   const ov = document.getElementById('pt-overlay');
   if (!ov || !PT) return;
   const secs = { turno: ptSecTurno, equipa: ptSecEquipa, pedidos: ptSecPedidos, fino: ptSecFino, stock: ptSecStock, dinheiro: ptSecDinheiro, caixa: ptSecCaixa, obs: ptSecObs, rever: ptResumo };
-  const pagina = PT.modo === 'pagina';
-  const passo = PT_PASSOS[PT.passo];
-  const bloco = (p, i) => `<div class="card" style="margin-bottom:12px"><div class="card-title">${i + 1}. ${p.t}</div>${secs[p.k]()}</div>`;
+  const bloco = (p, i) => (p.k === 'rever'
+    ? `<div id="pt-gravar" style="margin:4px 0 12px">${secs[p.k]()}</div>`
+    : `<div class="card" style="margin-bottom:12px"><div class="card-title">${i + 1}. ${p.t}</div>${secs[p.k]()}</div>`);
   const scrollY = ov.scrollTop;
+  // Tudo numa página (sem passo a passo).
   ov.innerHTML = `
     <div style="position:sticky;top:0;z-index:2;background:#1e293b;border-bottom:1px solid #334155;padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top))">
       <div style="display:flex;align-items:center;gap:8px">
         <strong style="color:#f1f5f9;font-size:15px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📝 Preencher turno${PT.nome ? ` · ${turnoLabel(PT.nome)} ${xlDataPt(PT.data)}` : ''}</strong>
-        <button type="button" class="btn btn-ghost btn-sm" data-pt-acao="ficha" title="Ficha em branco para preencher à mão">🗒️ Ficha</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-pt-acao="modo">${pagina ? '🪜 Passo a passo' : '📄 Tudo numa página'}</button>
         <button type="button" class="btn btn-ghost btn-sm" data-pt-acao="sair">✕</button>
       </div>
-      ${pagina ? '' : `<div style="display:flex;gap:4px;overflow-x:auto;margin-top:8px;padding-bottom:2px">${PT_PASSOS.map((p, i) => `
-        <button type="button" data-pt-acao="ir" data-i="${i}" style="flex-shrink:0;border:0;border-radius:999px;padding:5px 10px;font-size:12px;cursor:pointer;background:${i === PT.passo ? '#3b82f6' : '#0f172a'};color:${i === PT.passo ? '#fff' : '#94a3b8'}">${i + 1}. ${p.t}</button>`).join('')}</div>`}
     </div>
-    <div style="max-width:760px;margin:0 auto;padding:12px 12px 120px">
-      ${pagina ? PT_PASSOS.map(bloco).join('') : bloco(passo, PT.passo)}
-    </div>
-    ${pagina ? '' : `<div style="position:fixed;left:0;right:0;bottom:0;z-index:2;display:flex;gap:8px;padding:10px 12px;padding-bottom:max(10px,env(safe-area-inset-bottom));background:#1e293b;border-top:1px solid #334155">
-      <button type="button" class="btn btn-ghost" style="flex:1" data-pt-acao="voltar"${PT.passo === 0 ? ' disabled' : ''}>‹ Voltar</button>
-      ${PT.passo < PT_PASSOS.length - 1 ? `<button type="button" class="btn btn-primary" style="flex:2" data-pt-acao="seguinte"${PT.passo === 0 && !PT.nome ? ' disabled' : ''}>Seguinte ›</button>` : ''}
-    </div>`}`;
-  if (pagina) ov.scrollTop = scrollY;
+    <div style="max-width:760px;margin:0 auto;padding:12px 12px 60px">
+      ${PT_PASSOS.map(bloco).join('')}
+    </div>`;
+  ov.scrollTop = scrollY;
+  // Depois de gravar (ou de um erro), mostra a mensagem no fim.
+  if (PT.irGravar) { PT.irGravar = false; document.getElementById('pt-gravar')?.scrollIntoView({ block: 'end' }); }
 }
 
 async function ptOnInput(e) {
@@ -12628,6 +12624,8 @@ async function ptOnInput(e) {
   else if (k.startsWith('tr-')) PT.trocas[i][k.slice(3)] = v;
   else if (k === 'fino-deix') { PT.finoDeixado = v; PT.mexeu.finoDeix = true; }
   else if (k === 'fino-desp') { PT.finoDesp = v; PT.mexeu.finoDesp = true; }
+  else if (k === 'fino-copos') { PT.finoCopos = v; PT.mexeu.finoMan = true; }
+  else if (k === 'fino-valor') { PT.finoValor = v; PT.mexeu.finoMan = true; }
   else if (k === 'mov-prod') PT.stockMovs[i].produto_id = v;
   else if (k === 'mov-tipo') PT.stockMovs[i].tipo = v;
   else if (k === 'mov-qtd') PT.stockMovs[i].qtd = v;
@@ -12674,9 +12672,7 @@ function ptOnAcao(b, ev) {
     if (tinha) { if (S.page === 'turno') loadTurno().catch(() => {}); else if (S.page === 'dia') loadDia().catch(() => {}); }
     return;
   }
-  if (a === 'ficha') { runAction(ev, abrirFichaManual); return; }
-  if (a === 'modo') { PT.modo = PT.modo === 'pagina' ? 'passos' : 'pagina'; try { localStorage.setItem(PT_MODO_KEY, PT.modo); } catch (_) {} }
-  else if (a === 'ir') PT.passo = Math.max(0, Math.min(PT_PASSOS.length - 1, i));
+  if (a === 'ir') PT.passo = Math.max(0, Math.min(PT_PASSOS.length - 1, i));
   else if (a === 'voltar') PT.passo = Math.max(0, PT.passo - 1);
   else if (a === 'seguinte') PT.passo = Math.min(PT_PASSOS.length - 1, PT.passo + 1);
   else if (a === 'ped-add') PT.pedidos.push({ ref: ref(), linhas: [{ produto_id: '', qtd: '' }], pag: 'dinheiro', promotor_id: '' });
@@ -12729,6 +12725,8 @@ function ptValidar() {
   });
   if (PT.mexeu.finoDeix && PT.finoDeixado !== '' && !(ptNum(PT.finoDeixado) >= 0)) erros.push('Fino Barril: peso do barril deixado inválido.');
   if (PT.mexeu.finoDesp && PT.finoDesp !== '' && !(ptNum(PT.finoDesp) >= 0)) erros.push('Fino Barril: fino desperdiçado inválido.');
+  if (PT.finoCopos !== '' && !(ptNum(PT.finoCopos) >= 0)) erros.push('Fino Barril: copos contados inválidos.');
+  if (PT.finoValor !== '' && !(ptNum(PT.finoValor) >= 0)) erros.push('Fino Barril: valor do fino inválido.');
   PT.stockMovs.forEach((m, i) => {
     if (PT.done[m.ref]) return;
     if (!m.produto_id || !((ptNum(m.qtd) || 0) > 0)) erros.push(`Movimento de produto ${i + 1}: falta o produto ou a quantidade.`);
@@ -12744,7 +12742,7 @@ function ptValidar() {
 async function ptGravar() {
   if (!PT || PT.aGravar) return;
   const erros = ptValidar();
-  if (erros.length) { PT.ok = false; PT.msg = erros.join('\n'); PT.passo = PT_PASSOS.length - 1; ptRender(); return; }
+  if (erros.length) { PT.ok = false; PT.msg = erros.join('\n'); PT.irGravar = true; ptRender(); return; }
   PT.aGravar = true; PT.ok = false; PT.msg = ''; ptRender();
   const passo = (t) => { PT.msg = t; ptRender(); };
   try {
@@ -12754,10 +12752,7 @@ async function ptGravar() {
       const t = await api('POST', '/turnos/abrir', { data: PT.data, nome: PT.nome, client_ref: `pt-abrir-${lojaAtivaId()}-${PT.data}-${PT.nome}` });
       PT.turno = { ...t, caixa: {} };
     } else if (PT.turno.estado !== 'aberto') {
-      if (S.user?.role !== 'admin') throw new Error('O turno está fechado — só o admin pode acrescentar registos.');
-      if (!confirm('Este turno está fechado. Reabrir para gravar os registos?')) throw new Error('Cancelado — o turno continua fechado.');
-      await api('POST', `/turnos/${PT.turno.id}/reabrir`, {});
-      PT.turno.estado = 'aberto';
+      throw new Error('Este turno está fechado — não pode ser preenchido.');
     }
     const tid = PT.turno.id;
     // 2. Quem trabalhou: acrescenta os marcados e tira os desmarcados.
@@ -12793,6 +12788,9 @@ async function ptGravar() {
       await api('PUT', `/turnos/${tid}/stock`, { produto_id: fb.id, deixado: ptNum(PT.finoDeixado), fechados: fbRow ? (parseFloat(fbRow.fechados) || 0) : 0 });
     }
     if (PT.mexeu.finoDesp) await api('PUT', `/turnos/${tid}/fino-calc`, { desperdicio: ptNum(PT.finoDesp) || 0 });
+    if (PT.mexeu.finoMan) await api('PUT', `/turnos/${tid}/fino-calc`, {
+      copos_manual: PT.finoCopos === '' ? null : ptNum(PT.finoCopos), valor_manual: PT.finoValor === '' ? null : ptNum(PT.finoValor)
+    });
     // 4. Entradas / saídas de produtos.
     for (const m of PT.stockMovs) {
       if (PT.done[m.ref]) continue;
@@ -12835,6 +12833,7 @@ async function ptGravar() {
     ptGuardarRascunho();
   } finally {
     PT.aGravar = false;
+    PT.irGravar = true;
     ptRender();
   }
 }
@@ -13309,6 +13308,7 @@ function relatorioFinoBarril(t) {
     if (r.tipo !== 'tirar' && /^(Barril novo|Barril USADO a entrar|TROCA::)/.test(String(r.notas || ''))) trocas++;
   });
   const desperdicio = ((S.__finoDesp || {})[String(t.id)]) || 0;
+  const manual = ((S.__finoMan || {})[String(t.id)]) || {};
   const naFolha = new Set((t.stock || []).map((x) => prodIdKey(x.produto_id)));
   const porProd = {};
   (window.__stockosPedidosBalcao || []).forEach((p) => (p.linhas || []).forEach((ln) => {
@@ -13333,7 +13333,8 @@ function relatorioFinoBarril(t) {
   return {
     tara, cheio, enc, dei, trocas, conta, kgVend: conta.kg, desperdicio: conta.desp || 0, kgCopos: conta.kgCopos, coposVend: conta.copos,
     vendas, kgBalcao: r3(kgBalcao), coposBalcao: Math.round(kgBalcao / kgCopo * 10) / 10, valorBalcao, difKg: r3(difKg),
-    kgCopo, difCopos: Math.round(difKg / kgCopo * 10) / 10, difKz: Math.round(difKg * kzPorKg), ok
+    kgCopo, difCopos: Math.round(difKg / kgCopo * 10) / 10, difKz: Math.round(difKg * kzPorKg), ok,
+    coposManual: manual.copos != null ? manual.copos : null, valorManual: manual.valor != null ? manual.valor : null
   };
 }
 /** Guarda o fino desperdiçado (kg) do turno aberto. */
@@ -13347,6 +13348,21 @@ async function guardarFinoDesperdicio(valor) {
   try {
     await api('PUT', `/turnos/${encodeURIComponent(tid)}/fino-calc`, { desperdicio: x });
     turnoMsgOk('Fino desperdiçado guardado');
+    setTimeout(() => turnoMsgIdle(), 1600);
+  } catch (e) { turnoMsgErr(e.message); }
+}
+/** Copos de fino e valor contados à mão (guardados por turno). */
+async function guardarFinoManual(campo, valor) {
+  const tid = S.turnoData && String(S.turnoData.id);
+  if (!tid) return;
+  const raw = String(valor).trim();
+  const x = raw === '' ? null : Math.max(0, parseFloat(raw.replace(',', '.')) || 0);
+  S.__finoMan = S.__finoMan || {};
+  S.__finoMan[tid] = { ...(S.__finoMan[tid] || {}), [campo]: x };
+  renderRelatorioFino();
+  try {
+    await api('PUT', `/turnos/${encodeURIComponent(tid)}/fino-calc`, { [campo === 'copos' ? 'copos_manual' : 'valor_manual']: x });
+    turnoMsgOk(campo === 'copos' ? 'Copos de fino guardados' : 'Valor do fino guardado');
     setTimeout(() => turnoMsgIdle(), 1600);
   } catch (e) { turnoMsgErr(e.message); }
 }
@@ -13378,13 +13394,28 @@ function renderRelatorioFino() {
     S.__finoDesp[tid] = 0;
     api('GET', `/turnos/${encodeURIComponent(tid)}/fino-calc`).then((d) => {
       const x = parseFloat(d && d.desperdicio);
-      if (Number.isFinite(x) && x > 0) { S.__finoDesp[tid] = x; renderRelatorioFino(); }
+      if (Number.isFinite(x) && x > 0) S.__finoDesp[tid] = x;
+      const num = (v) => (v == null || v === '' || !Number.isFinite(parseFloat(v)) ? null : parseFloat(v));
+      S.__finoMan = S.__finoMan || {};
+      S.__finoMan[tid] = { copos: num(d && d.copos_manual), valor: num(d && d.valor_manual) };
+      renderRelatorioFino();
     }).catch(() => {});
   }
   const despHtml = `<label style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin:2px 0 8px;font-size:13px;color:#cbd5e1">
       <span>🗑️ Fino desperdiçado (kg)<br><small style="color:#64748b">espuma, copos deitados fora…</small></span>
       <input type="number" min="0" step="any" inputmode="decimal" value="${(S.__finoDesp || {})[tid] || ''}" placeholder="0" ${S.turnoCanEdit || (S.user && S.user.role === 'admin') ? '' : 'disabled'}
-        onchange="guardarFinoDesperdicio(this.value)" style="width:100px;background:#0f172a;color:#f1f5f9;border:1px solid #334155;border-radius:8px;padding:6px 8px;text-align:right"/></label>`;
+        onchange="guardarFinoDesperdicio(this.value)" style="width:100px;background:#0f172a;color:#f1f5f9;border:1px solid #334155;border-radius:8px;padding:6px 8px;text-align:right"/></label>`
+    + (() => {
+      const man = (S.__finoMan || {})[tid] || {};
+      const ed = S.turnoCanEdit || (S.user && S.user.role === 'admin') ? '' : 'disabled';
+      const inp = (campo, v, ph) => `<input type="number" min="0" step="any" inputmode="decimal" value="${v == null ? '' : v}" placeholder="${ph}" ${ed}
+        onchange="guardarFinoManual('${campo}', this.value)" style="width:100px;background:#0f172a;color:#f1f5f9;border:1px solid #334155;border-radius:8px;padding:6px 8px;text-align:right"/>`;
+      return `<div style="border:1px dashed #334155;border-radius:8px;padding:6px 8px;margin:0 0 8px">
+        <div style="font-size:11px;color:#94a3b8;margin-bottom:4px">✍️ Contagem manual (o que a equipa contou)</div>
+        <label style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin:2px 0;font-size:13px;color:#cbd5e1"><span>🍺 Copos de fino vendidos</span>${inp('copos', man.copos, 'copos')}</label>
+        <label style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin:2px 0;font-size:13px;color:#cbd5e1"><span>💰 Valor do fino vendido (Kz)</span>${inp('valor', man.valor, 'Kz')}</label>
+      </div>`;
+    })();
   if (!r.ok) { mount.innerHTML = despHtml + '<span style="color:#64748b;font-size:13px">Falta o peso encontrado ou o peso do barril deixado (pesa o barril no fim do turno e escreve-o no Deixado do Fino Barril, na aba Stock).</span>'; return; }
   const cor = Math.abs(r.difKg) < 0.1 ? '#86efac' : r.difKg > 0 ? '#f87171' : '#fb923c';
   mount.innerHTML = `${despHtml}<div style="font-size:13px;line-height:1.7">
@@ -13396,6 +13427,14 @@ function renderRelatorioFino() {
     <div style="color:#94a3b8;margin-top:6px">Vendido no balcão</div>
     ${r.vendas.length ? r.vendas.map((x) => L(escapeHtml(x.nome), `${fmtNum(x.qtd)} × ${fmtNum(x.kgc)} = ${fmtNum(x.kg)} kg · ${fmt(x.valor)}`)).join('') : '<div style="color:#64748b">Sem pedidos de Fino.</div>'}
     ${L('<strong style="color:#cbd5e1">Total balcão</strong>', `<strong>${fmtNum(r.kgBalcao)} kg · ${fmtNum(r.coposBalcao)} copos · ${fmt(r.valorBalcao)}</strong>`)}
+    ${(() => {
+      const man = (S.__finoMan || {})[tid] || {};
+      if (man.copos == null && man.valor == null) return '';
+      const dc = man.copos != null ? Math.round((man.copos - r.coposVend) * 10) / 10 : null;
+      return `<div style="color:#94a3b8;margin-top:6px">Contagem manual</div>`
+        + (man.copos != null ? L('Copos contados', `${fmtNum(man.copos)} copos <small style="color:${Math.abs(dc) < 1 ? '#86efac' : '#fb923c'}">(${dc === 0 ? 'igual ao cálculo' : `${dc > 0 ? '+' : '−'}${fmtNum(Math.abs(dc))} vs cálculo`})</small>`) : '')
+        + (man.valor != null ? L('Valor contado', `${fmt(man.valor)} <small style="color:#94a3b8">(balcão ${fmt(r.valorBalcao)})</small>`) : '');
+    })()}
     ${L('Diferença (barris − balcão)', `<strong style="color:${cor}">${Math.abs(r.difKg) < 0.1 ? '✓ bate' : `${r.difKg > 0 ? '+' : '−'}${fmtNum(Math.abs(r.difKg))} kg · ≈ ${fmtNum(Math.abs(r.difCopos))} copos · ≈ ${fmt(Math.abs(r.difKz))}`}</strong>`, 'border-top:1px dashed #334155;margin-top:4px;padding-top:4px')}
   </div>`;
 }

@@ -5825,7 +5825,7 @@ app.put('/api/config/checklist-turno', auth, requireRole('admin', 'gestor'), asy
 // ── Config: Fino Barril (admin) ── tara, peso do barril cheio, copo de
 // referência e os produtos que saem do barril (com o kg por venda, que fica
 // gravado no próprio produto: venda_por_copo + kg_por_copo).
-const FINO_CFG_DEF = { tara: 12.9, cheio: 61.05, kg_copo: 0.2, produtos: [] };
+const FINO_CFG_DEF = { tara: 12.92, cheio: 61.98, kg_copo: 0.2, produtos: [] };
 async function getFinoCfg(empresaId) {
   try {
     const v = await getConfigEmpresa(empresaId || 1, 'fino_barril');
@@ -5887,10 +5887,11 @@ app.put('/api/turnos/:id/fino-calc', auth, async (req, res) => {
   try {
     const b = req.body || {};
     const n = (v) => { const x = parseFloat(v); return Number.isFinite(x) ? x : null; };
-    const dados = {
-      encontrado: n(b.encontrado), trocas: n(b.trocas), retirado: n(b.retirado), agora: n(b.agora),
-      guardado_em: new Date().toISOString(), guardado_por: (req.user && req.user.nome) || ''
-    };
+    const k = `fino_calc:t${parseInt(req.params.id, 10) || 0}`;
+    const ant = await query(`SELECT v FROM stockos_meta WHERE k=$1`, [k]).then((r) => (r.rows.length ? JSON.parse(r.rows[0].v) : {})).catch(() => ({}));
+    // Só os campos enviados mudam (a calculadora e o desperdício gravam em separado).
+    const dados = { ...ant, guardado_em: new Date().toISOString(), guardado_por: (req.user && req.user.nome) || '' };
+    ['encontrado', 'trocas', 'retirado', 'agora', 'desperdicio'].forEach((c) => { if (c in b) dados[c] = n(b[c]); });
     await query(`INSERT INTO stockos_meta (k,v) VALUES ($1,$2) ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v`,
       [`fino_calc:t${parseInt(req.params.id, 10) || 0}`, JSON.stringify(dados)]);
     res.json(dados);
@@ -6171,6 +6172,9 @@ async function recalcularDeixadosAuto(turnoId, profundidade = 0) {
        JOIN produtos p ON p.id = ts.produto_id
        LEFT JOIN balcao b ON b.pid = ts.produto_id
        WHERE ts.turno_id = $1 AND ts.encontrado IS NOT NULL
+         -- Fino Barril: o Deixado é o peso real na balança (escrito pela
+         -- equipa) — a venda calcula-se pelos pesos dos barris.
+         AND ts.produto_id NOT IN (SELECT produto_id FROM barril)
      )
      UPDATE turno_stock ts SET deixado = calc.novo
        FROM calc
@@ -6307,7 +6311,10 @@ app.put('/api/turnos/:id/stock', auth, async (req, res) => {
     const escreveDeixados = !deixadosFechados;
     // Deixado automático activo → o Deixado vem do cálculo (Encontrado +
     // Entrada − Balcão), não do cliente; o Deix. caixa continua manual.
-    const deixAuto = escreveDeixados && await deixadoAutoAtivo(req.params.id);
+    // Fino Barril fica fora: o Deixado é o peso pesado na balança.
+    const ehBarril = await query(`SELECT 1 FROM produtos WHERE id=$1 AND lower(trim(nome)) = 'fino barril'`, [produto_id])
+      .then((x) => x.rows.length > 0).catch(() => false);
+    const deixAuto = escreveDeixados && !ehBarril && await deixadoAutoAtivo(req.params.id);
     if (escreveDeixados) sets.push(...(deixAuto ? ['deixado_caixa=$7'] : ['deixado=$4', 'deixado_caixa=$7']));
     const updateSet = sets.join(', ');
     const r = await query(

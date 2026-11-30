@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-11-30-resumo-fino">
+<html lang="pt" data-stockos-ui="2026-11-30-fino-pesos">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -3791,9 +3791,11 @@ async function loadTurno() {
         const encInputAttr = canEdit && !encHerdado ? '' : 'disabled';
         // Deixados SÓ depois de o registo inicial fechar: garante a ordem
         // do turno (encontrados primeiro) e evita trocas de coluna.
-        const deixAuto = deixadoAutoAtivoTurno(turno);
+        // Fino Barril: o Deixado é o peso do barril na balança (escrito).
+        const ehBarrilFino = isFinoBarrilNome(s.produto_nome);
+        const deixAuto = deixadoAutoAtivoTurno(turno) && !ehBarrilFino;
         const deixInputAttr = canEdit && !deixadosFechados && !deixAuto ? '' : 'disabled';
-        const deixTitulo = deixAuto ? 'Automático: Encontrado + Entrada − Balcão' : 'Obrigatório';
+        const deixTitulo = ehBarrilFino ? 'Peso do barril na balança no fim do turno (kg)' : deixAuto ? 'Automático: Encontrado + Entrada − Balcão' : 'Obrigatório';
         const taraKg = parseFloat(s.peso_tara_kg) || 0;
         const metaLinha = taraKg > 0 ? `recipiente ${fmtNum(taraKg)} kg` : '';
         // O registo de barris faz-se pelo botão «🛢️ Troca de barril» nos
@@ -9055,8 +9057,39 @@ function getVendidoRegistadoEmVendas(s) {
 /** 1 copo Fino = 0,270 kg (barril → copos em irregularidades). */
 const KG_FINO_COPO = 0.27;
 /** Pesos de referência do barril de Fino. */
-const KG_FINO_BARRIL_CHEIO = 61.05; // peso bruto na balança
-const KG_FINO_BARRIL_VAZIO = 12.9;  // tara
+const KG_FINO_BARRIL_CHEIO = 61.98; // peso bruto na balança (barril selado)
+const KG_FINO_BARRIL_VAZIO = 12.92; // tara (vasilhame)
+/** Cada barril do MEIO (entre o primeiro e o último do turno) conta sempre 50 kg. */
+const FINO_KG_BARRIL_MEIO = 50;
+/** Venda do Fino pelos pesos dos barris (pesos brutos, como na balança):
+ *  sem troca:  encontrado − deixado;
+ *  com trocas: primeiro (encontrado − tara) + 50 kg por barril do meio +
+ *              último (barril selado − deixado).
+ *  Copos = (kg vendidos − fino desperdiçado) ÷ kg do copo (admin). */
+function finoVendaPesos(enc, dei, trocas, desp, cfg) {
+  cfg = cfg || finoCfg();
+  const n = Math.max(0, Math.round(parseFloat(trocas) || 0));
+  const r3 = (v) => Math.round(v * 1000) / 1000;
+  if (!Number.isFinite(enc) || !Number.isFinite(dei)) return { ok: false, n };
+  const primeiro = n ? enc - cfg.tara : enc - dei;
+  const meio = n > 1 ? (n - 1) * FINO_KG_BARRIL_MEIO : 0;
+  const ultimo = n ? cfg.cheio - dei : 0;
+  const kg = primeiro + meio + ultimo;
+  const d = parseFloat(desp) > 0 ? parseFloat(desp) : 0;
+  const kgCopos = kg - d;
+  return { ok: true, n, primeiro: r3(primeiro), meio, ultimo: r3(ultimo), kg: r3(kg), desp: r3(d), kgCopos: r3(kgCopos), copos: Math.round(kgCopos / cfg.kg_copo * 10) / 10 };
+}
+/** Linhas (rótulo, valor) da conta do Fino — para o ecrã, talão e Excel. */
+function finoContaLinhas(v, cfg) {
+  cfg = cfg || finoCfg();
+  if (!v.ok) return [];
+  const f = fmtNum;
+  if (!v.n) return [['Vendido (encontrado − deixado)', `${f(v.primeiro)} kg`]];
+  const out = [['1.º barril (encontrado − vasilhame)', `${f(v.primeiro)} kg`]];
+  if (v.meio) out.push([`Barris do meio (${v.n - 1} × ${FINO_KG_BARRIL_MEIO} kg)`, `${f(v.meio)} kg`]);
+  out.push(['Último barril (selado − deixado)', `${f(v.ultimo)} kg`]);
+  return out;
+}
 const KG_FINO_BARRIL_NET = KG_FINO_BARRIL_CHEIO - KG_FINO_BARRIL_VAZIO; // 48,15 kg líquidos por barril novo
 /** Config do Fino Barril (admin): tara, peso cheio, copo de referência e
  *  produtos que saem do barril. Sem config carregada → valores de origem. */
@@ -9213,11 +9246,7 @@ function aplicarFinoBarrilZeroParaRecipienteKg(turno, canEdit) {
     stockBuf[sid].encontrado = kg;
     ch = true;
   }
-  const deB = stockBuf[sid].deixado;
-  if (deB == null || deB === '' || parseFloat(deB) === 0) {
-    stockBuf[sid].deixado = kg;
-    ch = true;
-  }
+  // O Deixado do barril é pesado na balança — nunca preenchido sozinho.
   if (ch) stockDirty.add(sid); // ajuste automático também tem de ser enviado
   return ch;
 }
@@ -10635,16 +10664,19 @@ function linhasFinoTurno(sec) {
   if (!fr.ok) return [['(falta o peso encontrado ou deixado)']];
   const out = [
     [XL_H('Fino Barril'), XL_H('Kg')],
-    ['Peso encontrado (bruto)', fr.enc], ['Tara (vasilhame)', fr.tara], ['Líquido no início', fr.liqIni],
-    [`Barris novos (${fr.trocas})`, fr.entradaKg], ['Retirado sem acabar', fr.restoLiq ? -fr.restoLiq : 0],
-    ['Peso deixado (bruto)', fr.dei], ['Líquido no fim', fr.liqFim],
-    [{ v: 'Kg vendidos (barril)', b: true }, { v: fr.kgVend, b: true }],
+    ['Peso encontrado', fr.enc], ['Peso deixado', fr.dei], ['Trocas de barril', fr.trocas],
+    ...(fr.trocas
+      ? [['1.º barril (encontrado − vasilhame)', fr.conta.primeiro], ...(fr.conta.meio ? [[`Barris do meio (${fr.trocas - 1} × ${FINO_KG_BARRIL_MEIO} kg)`, fr.conta.meio]] : []), ['Último barril (selado − deixado)', fr.conta.ultimo]]
+      : [['Vendido (encontrado − deixado)', fr.conta.primeiro]]),
+    [{ v: 'Kg vendidos (barris)', b: true }, { v: fr.kgVend, b: true }],
+    ['Fino desperdiçado', fr.desperdicio ? -fr.desperdicio : 0],
+    [{ v: `Copos vendidos (÷ ${fmtNum(fr.kgCopo)} kg)`, b: true }, { v: fr.coposVend, b: true }],
     [],
     [XL_H('Vendido no balcão'), XL_H('Qtd'), XL_H('Kg por unid.'), XL_H('Kg'), XL_H('Valor (Kz)')],
     ...fr.vendas.map((x) => [x.nome, x.qtd, x.kgc, x.kg, x.valor]),
     [{ v: 'Total balcão', b: true }, '', '', { v: fr.kgBalcao, b: true }, { v: fr.valorBalcao, b: true }],
     [],
-    [{ v: 'Diferença (barril − balcão) kg', b: true }, { v: fr.difKg, b: true, cor: Math.abs(fr.difKg) < 0.1 ? '2E7D32' : 'C00000' }],
+    [{ v: 'Diferença (barris − balcão) kg', b: true }, { v: fr.difKg, b: true, cor: Math.abs(fr.difKg) < 0.1 ? '2E7D32' : 'C00000' }],
     [`≈ copos de ${fr.kgCopo || 0.2} kg`, fr.difCopos], ['≈ valor (Kz)', fr.difKz]
   ];
   return out;
@@ -10903,11 +10935,17 @@ function talaoTurnoLinhas(sec, W) {
     seccao('Fino Barril');
     if (!fr.ok) add('(falta o peso encontrado ou deixado)');
     else {
-      addLR('Inicio (liq.)', `${tlFmtNum(fr.enc)}-${tlFmtNum(fr.tara)}=${tlFmtNum(fr.liqIni)} kg`);
-      if (fr.trocas) addLR(`Barris novos (${fr.trocas})`, `+${tlFmtNum(fr.entradaKg)} kg`);
-      if (fr.restoLiq) addLR('Retirado sem acabar', `-${tlFmtNum(fr.restoLiq)} kg`);
-      addLR('Fim (liq.)', `${tlFmtNum(fr.dei)}-${tlFmtNum(fr.tara)}=${tlFmtNum(fr.liqFim)} kg`);
-      addLR('Kg vendidos (barril)', `${tlFmtNum(fr.kgVend)} kg`, 'b');
+      addLR('Encontrado / deixado', `${tlFmtNum(fr.enc)} / ${tlFmtNum(fr.dei)} kg`);
+      if (fr.trocas) addLR('Trocas de barril', String(fr.trocas));
+      if (!fr.trocas) addLR('Vendido (enc - deix)', `${tlFmtNum(fr.conta.primeiro)} kg`);
+      else {
+        addLR('1o barril (enc - vasilh.)', `${tlFmtNum(fr.conta.primeiro)} kg`);
+        if (fr.conta.meio) addLR(`Barris do meio (${fr.trocas - 1}x${FINO_KG_BARRIL_MEIO})`, `${tlFmtNum(fr.conta.meio)} kg`);
+        addLR('Ultimo (selado - deix)', `${tlFmtNum(fr.conta.ultimo)} kg`);
+      }
+      addLR('Kg vendidos (barris)', `${tlFmtNum(fr.kgVend)} kg`, 'b');
+      if (fr.desperdicio) addLR('Desperdicado', `-${tlFmtNum(fr.desperdicio)} kg`);
+      addLR(`Copos (/${tlFmtNum(fr.kgCopo)})`, `${tlFmtNum(fr.coposVend)}`, 'b');
       add('-'.repeat(W));
       if (fr.vendas.length) tabela([{ h: 'Balcao', flex: true }, { h: 'Qtd', al: 'r' }, { h: 'Kg', al: 'r' }, { h: 'Valor', al: 'r' }],
         fr.vendas.map((x) => ({ c: [x.nome, tlFmtNum(x.qtd), tlFmtNum(x.kg), tlFmtNum(x.valor)] })).concat([{ c: ['Total balcao', '', tlFmtNum(fr.kgBalcao), tlFmtNum(fr.valorBalcao)], s: 'b' }]));
@@ -11994,7 +12032,7 @@ let PT = null;
 function ptChave() { return `${PT_DRAFT_KEY}:${lojaAtivaId()}:${PT.data}:${PT.nome}`; }
 function ptGuardarRascunho() {
   if (!PT || !PT.data || !PT.nome) return;
-  const r = { equipa: PT.equipa, pedidos: PT.pedidos, trocas: PT.trocas, stockMovs: PT.stockMovs, dinheiroMovs: PT.dinheiroMovs,
+  const r = { equipa: PT.equipa, pedidos: PT.pedidos, trocas: PT.trocas, finoDeixado: PT.finoDeixado, finoDesp: PT.finoDesp, stockMovs: PT.stockMovs, dinheiroMovs: PT.dinheiroMovs,
     caixa: PT.caixa, notas: PT.notas, notasAdmin: PT.notasAdmin, done: PT.done, mexeu: PT.mexeu };
   try { localStorage.setItem(ptChave(), JSON.stringify(r)); } catch (_) {}
 }
@@ -12011,7 +12049,7 @@ async function abrirPreencherTurno(opts) {
     passo: opts.nome ? 1 : 0, modo: (() => { try { return localStorage.getItem(PT_MODO_KEY) === 'pagina' ? 'pagina' : 'passos'; } catch (_) { return 'passos'; } })(),
     produtos: [], pessoas: [], promotores: [], turno: null, existentes: null,
     equipa: [], pedidos: [], trocas: [], stockMovs: [], dinheiroMovs: [], caixa: { tpa: '', transf: '', din: '' }, notas: '', notasAdmin: '',
-    done: {}, mexeu: {}, tpaFoto: null, aGravar: false, msg: '', ok: false, turnoFull: null
+    done: {}, mexeu: {}, tpaFoto: null, aGravar: false, msg: '', ok: false, turnoFull: null, finoDeixado: '', finoDesp: ''
   };
   document.getElementById('pt-overlay')?.remove();
   const ov = document.createElement('div');
@@ -12043,7 +12081,7 @@ async function abrirPreencherTurno(opts) {
 
 /** Turno da data/nome escolhidos (se já existe) + rascunho guardado. */
 async function ptCarregarTurno() {
-  PT.turno = null; PT.existentes = null; PT.turnoFull = null;
+  PT.turno = null; PT.existentes = null; PT.turnoFull = null; PT.finoDeixado = ''; PT.finoDesp = '';
   PT.equipa = []; PT.pedidos = []; PT.trocas = []; PT.stockMovs = []; PT.dinheiroMovs = [];
   PT.caixa = { tpa: '', transf: '', din: '' }; PT.notas = ''; PT.notasAdmin = ''; PT.done = {}; PT.mexeu = {}; PT.tpaFoto = null; PT.ok = false; PT.msg = '';
   if (!PT.data || !PT.nome) return;
@@ -12067,6 +12105,10 @@ async function ptCarregarTurno() {
     PT.caixa = { tpa: v(c.tpa), transf: v(c.transferencia), din: v(c.dinheiro) };
     PT.notas = t.notas || '';
     PT.notasAdmin = t.notas_admin || '';
+    const fbRow = ((PT.turnoFull && PT.turnoFull.stock) || []).find((x) => isFinoBarrilNome(x.produto_nome));
+    if (fbRow && fbRow.deixado != null && fbRow.deixado !== '') PT.finoDeixado = String(parseFloat(fbRow.deixado));
+    const fc = await api('GET', `/turnos/${t.id}/fino-calc`).catch(() => ({}));
+    if (fc && parseFloat(fc.desperdicio) > 0) PT.finoDesp = String(parseFloat(fc.desperdicio));
   }
   const r = ptLerRascunho();
   if (r) {
@@ -12078,6 +12120,8 @@ async function ptCarregarTurno() {
     if (PT.mexeu.caixa && r.caixa) PT.caixa = r.caixa;
     if (PT.mexeu.notas) PT.notas = r.notas || '';
     if (PT.mexeu.notasAdmin) PT.notasAdmin = r.notasAdmin || '';
+    if (PT.mexeu.finoDeix) PT.finoDeixado = r.finoDeixado ?? '';
+    if (PT.mexeu.finoDesp) PT.finoDesp = r.finoDesp ?? '';
   }
 }
 
@@ -12242,20 +12286,14 @@ function ptSecFino() {
   if (!fb) return '<span style="color:#64748b">Não há produto «Fino Barril» registado.</span>';
   const c = finoCfg();
   const sel = (k, i, v, ops) => `<select data-pt="${k}" data-i="${i}" style="${PT_IN}">${ops.map(([a, b]) => `<option value="${a}"${v === a ? ' selected' : ''}>${b}</option>`).join('')}</select>`;
-  // Relatório: encontrado (folha), trocas (gravadas + rascunho), balcão (pedidos).
+  // Relatório pela regra dos barris: encontrado (folha), deixado (pesado),
+  // nº de trocas (gravadas + rascunho), desperdício e copos do balcão.
   const row = ((PT.turnoFull && PT.turnoFull.stock) || []).find((x) => isFinoBarrilNome(x.produto_nome));
   const enc = row && row.encontrado != null && row.encontrado !== '' ? parseFloat(row.encontrado) : NaN;
-  let trocasJa = 0, restoJa = 0;
-  ((PT.existentes && PT.existentes.entradas) || []).filter((r) => String(r.produto_id) === String(fb.id)).forEach((r) => {
-    const n = String(r.notas || '');
-    if (r.tipo !== 'tirar' && /^(Barril novo|Barril USADO a entrar|TROCA::)/.test(n)) trocasJa++;
-    if (r.tipo === 'tirar' && /^Barril retirado SEM acabar/.test(n)) restoJa += parseFloat(r.quantidade) || 0;
-  });
-  let entKgJa = 0;
-  ((PT.existentes && PT.existentes.entradas) || []).filter((r) => String(r.produto_id) === String(fb.id) && r.tipo !== 'tirar' && !String(r.notas || '').startsWith('CONSUMO::'))
-    .forEach((r) => { entKgJa += parseFloat(r.quantidade) || 0; });
-  let entKgNovo = 0, restoNovo = 0;
-  PT.trocas.filter((t) => !PT.done[t.ref]).forEach((t) => { const x = ptRegistosTroca(t, fb, null); entKgNovo += x.liq; restoNovo += x.resto; });
+  const trocasJa = ((PT.existentes && PT.existentes.entradas) || []).filter((r) => String(r.produto_id) === String(fb.id)
+    && r.tipo !== 'tirar' && /^(Barril novo|Barril USADO a entrar|TROCA::)/.test(String(r.notas || ''))).length;
+  const nTrocas = trocasJa + PT.trocas.filter((t) => !PT.done[t.ref]).length;
+  const conta = finoVendaPesos(enc, ptNum(PT.finoDeixado), nTrocas, ptNum(PT.finoDesp) || 0);
   const porProd = {};
   ptLinhasPedidos().forEach((l) => {
     const kgc = parseFloat(l.o && l.o.kg_por_copo) || 0;
@@ -12268,8 +12306,9 @@ function ptSecFino() {
   const kzBalcao = vendas.reduce((a, r) => a + r.kz, 0);
   const r3 = (v) => Math.round(v * 1000) / 1000;
   const L = (a, b, st) => `<div style="display:flex;justify-content:space-between;gap:10px;${st || ''}"><span style="color:#94a3b8">${a}</span><span style="text-align:right">${b}</span></div>`;
-  const esperado = Number.isFinite(enc) ? r3(enc + entKgJa + entKgNovo - restoJa - restoNovo - kgBalcao) : NaN;
-  return `<div style="font-size:12px;color:#94a3b8;margin-bottom:8px">Tara ${fmtNum(c.tara)} kg · barril cheio ${fmtNum(c.cheio)} kg (${fmtNum(r3(c.cheio - c.tara))} kg líquidos) · copo ${fmtNum(c.kg_copo)} kg. Os pedidos de Fino (copos) entram em «Pedidos».</div>
+  const dif = conta.ok ? r3(conta.kgCopos - kgBalcao) : NaN;
+  const corDif = Math.abs(dif) < 0.1 ? '#86efac' : dif > 0 ? '#f87171' : '#fb923c';
+  return `<div style="font-size:12px;color:#94a3b8;margin-bottom:8px">Vasilhame ${fmtNum(c.tara)} kg · barril selado ${fmtNum(c.cheio)} kg · barril do meio ${FINO_KG_BARRIL_MEIO} kg · copo ${fmtNum(c.kg_copo)} kg (admin). Os pedidos de Fino (copos) entram em «Pedidos».</div>
     <div style="font-weight:700;color:#cbd5e1;margin:4px 0 6px">🛢️ Trocas de barril${trocasJa ? ` <span style="font-weight:400;color:#94a3b8">(${trocasJa} já registada${trocasJa === 1 ? '' : 's'})</span>` : ''}</div>
     ${PT.trocas.map((t, i) => `
       <div style="border:1px solid #334155;border-radius:10px;padding:10px;margin-bottom:8px;${PT.done[t.ref] ? 'opacity:.6;pointer-events:none' : ''}">
@@ -12285,16 +12324,23 @@ function ptSecFino() {
         ${t.entra === 'usado' ? `<div style="margin-top:6px"><label style="${PT_LBL}">Peso do que entra (kg)</label><input type="number" inputmode="decimal" step="any" data-pt="tr-pesoEntra" data-i="${i}" value="${escapeHtml(String(t.pesoEntra ?? ''))}" placeholder="ex.: 45" style="${PT_IN}"></div>` : ''}
       </div>`).join('')}
     <button type="button" class="btn btn-primary" data-pt-acao="troca-add" style="width:100%">+ Troca de barril</button>
-    <div style="margin-top:14px;border-top:1px solid #334155;padding-top:10px;font-size:13px;line-height:1.75">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px">
+      <div><label style="${PT_LBL}">⚖️ Peso do barril deixado (kg)</label><input type="number" inputmode="decimal" min="0" step="any" data-pt="fino-deix" value="${escapeHtml(String(PT.finoDeixado ?? ''))}" placeholder="pesa no fim do turno" style="${PT_IN}"></div>
+      <div><label style="${PT_LBL}">🗑️ Fino desperdiçado (kg)</label><input type="number" inputmode="decimal" min="0" step="any" data-pt="fino-desp" value="${escapeHtml(String(PT.finoDesp ?? ''))}" placeholder="0" style="${PT_IN}"></div>
+    </div>
+    <div id="pt-fino-rel" style="margin-top:14px;border-top:1px solid #334155;padding-top:10px;font-size:13px;line-height:1.75">
       <div style="font-weight:700;color:#cbd5e1;margin-bottom:4px">📋 Relatório do Fino Barril</div>
-      ${L('Peso encontrado (bruto)', Number.isFinite(enc) ? `${fmtNum(enc)} kg` : '<span style="color:#64748b">— (o turno ainda não existe)</span>')}
-      ${trocasJa + PT.trocas.filter((t) => !PT.done[t.ref]).length ? L('Barris que entraram', `+${fmtNum(r3(entKgJa + entKgNovo))} kg`) : ''}
-      ${restoJa + restoNovo ? L('Retirado sem acabar', `−${fmtNum(r3(restoJa + restoNovo))} kg`) : ''}
+      ${L('Peso encontrado', Number.isFinite(enc) ? `${fmtNum(enc)} kg` : '<span style="color:#64748b">— (o turno ainda não existe)</span>')}
+      ${L('Trocas de barril', String(nTrocas))}
+      ${conta.ok ? finoContaLinhas(conta).map(([a, b]) => L(a, b)).join('')
+        + L('<strong style="color:#cbd5e1">Kg vendidos (barris)</strong>', `<strong>${fmtNum(conta.kg)} kg</strong>`, 'border-top:1px dashed #334155;margin-top:4px;padding-top:4px')
+        + (conta.desp ? L('Fino desperdiçado', `−${fmtNum(conta.desp)} kg`) : '')
+        + L('<strong style="color:#cbd5e1">Copos vendidos</strong>', `<strong style="color:#93c5fd">${fmtNum(conta.kgCopos)} ÷ ${fmtNum(c.kg_copo)} = ${fmtNum(conta.copos)}</strong>`)
+        : '<div style="color:#64748b">Escreve o peso do barril deixado para calcular.</div>'}
       <div style="color:#94a3b8;margin-top:4px">Vendido no balcão</div>
       ${vendas.length ? vendas.map((r) => L(escapeHtml(r.nome), `${fmtNum(r.q)} × ${fmtNum(r.kgc)} = ${fmtNum(r.kg)} kg · ${fmt(r.kz)}`)).join('') : '<div style="color:#64748b">Sem pedidos de Fino.</div>'}
-      ${L('<strong style="color:#cbd5e1">Total balcão</strong>', `<strong>${fmtNum(r3(kgBalcao))} kg · ≈ ${fmtNum(Math.round(kgBalcao / c.kg_copo * 10) / 10)} copos · ${fmt(kzBalcao)}</strong>`, 'border-top:1px dashed #334155;margin-top:4px;padding-top:4px')}
-      ${Number.isFinite(esperado) ? L('<strong style="color:#cbd5e1">Deixado que o sistema vai calcular</strong><div style="font-size:11px;color:#64748b">encontrado + barris − retirado − balcão</div>', `<strong style="color:${esperado < c.tara - 0.05 ? '#f87171' : '#86efac'}">${fmtNum(esperado)} kg</strong>`) : ''}
-      ${Number.isFinite(esperado) && esperado < c.tara - 0.05 ? '<div style="color:#f87171;font-size:12px">O balcão vendeu mais do que havia no barril — falta registar uma troca de barril ou há pedidos a mais.</div>' : ''}
+      ${L('<strong style="color:#cbd5e1">Total balcão</strong>', `<strong>${fmtNum(r3(kgBalcao))} kg · ${fmtNum(Math.round(kgBalcao / c.kg_copo * 10) / 10)} copos · ${fmt(kzBalcao)}</strong>`, 'border-top:1px dashed #334155;margin-top:4px;padding-top:4px')}
+      ${conta.ok ? L('Diferença (barris − balcão)', `<strong style="color:${corDif}">${Math.abs(dif) < 0.1 ? '✓ bate' : `${dif > 0 ? '+' : '−'}${fmtNum(Math.abs(dif))} kg · ≈ ${fmtNum(Math.round(Math.abs(dif) / c.kg_copo * 10) / 10)} copos`}</strong>`) : ''}
     </div>`;
 }
 function ptSecStock() {
@@ -12349,6 +12395,7 @@ function ptResumo() {
     ['Quem trabalhou', PT.equipa.length ? PT.pessoas.filter((p) => PT.equipa.includes(String(p.id))).map((p) => p.nome).join(', ') : '— ninguém —'],
     ['Pedidos novos', `${pend(PT.pedidos)} (≈ ${fmt(PT.pedidos.filter((p) => !PT.done[p.ref]).reduce((a, p) => a + ptTotalPedido(p), 0))})`],
     ['Trocas de barril', String(pend(PT.trocas))],
+    ['Fino Barril', `deixado ${PT.finoDeixado !== '' ? fmtNum(ptNum(PT.finoDeixado)) + ' kg' : '—'} · desperdiçado ${fmtNum(ptNum(PT.finoDesp) || 0)} kg`],
     ['Movimentos de produtos', String(pend(PT.stockMovs))],
     ['Movimentos de dinheiro', String(pend(PT.dinheiroMovs))],
     ['Caixa', `TPA ${fmt(ptNum(PT.caixa.tpa) || 0)} · Transf. ${fmt(ptNum(PT.caixa.transf) || 0)} · Dinheiro ${fmt(ptNum(PT.caixa.din) || 0)}`],
@@ -12416,6 +12463,8 @@ async function ptOnInput(e) {
   else if (k === 'ped-pag') PT.pedidos[i].pag = v;
   else if (k === 'ped-prom') PT.pedidos[i].promotor_id = v;
   else if (k.startsWith('tr-')) PT.trocas[i][k.slice(3)] = v;
+  else if (k === 'fino-deix') { PT.finoDeixado = v; PT.mexeu.finoDeix = true; }
+  else if (k === 'fino-desp') { PT.finoDesp = v; PT.mexeu.finoDesp = true; }
   else if (k === 'mov-prod') PT.stockMovs[i].produto_id = v;
   else if (k === 'mov-tipo') PT.stockMovs[i].tipo = v;
   else if (k === 'mov-qtd') PT.stockMovs[i].qtd = v;
@@ -12437,6 +12486,10 @@ async function ptOnInput(e) {
   // Re-desenha só nas escolhas (selects/checkbox) — ao escrever mantém o foco
   // (e um toque num botão logo a seguir não se perde num re-desenho).
   if (reRender && (el.tagName === 'SELECT' || el.type === 'checkbox')) ptRender();
+  else if (k === 'fino-deix' || k === 'fino-desp') {
+    const rel = document.getElementById('pt-fino-rel');
+    if (rel) { const tmp = document.createElement('div'); tmp.innerHTML = ptSecFino(); const novo = tmp.querySelector('#pt-fino-rel'); if (novo) rel.innerHTML = novo.innerHTML; }
+  }
   else if (k === 'ped-qtd') {
     const tot = document.getElementById(`pt-ped-tot-${i}`);
     if (tot) tot.textContent = `≈ ${fmt(ptTotalPedido(PT.pedidos[i]))}`;
@@ -12510,6 +12563,8 @@ function ptValidar() {
       if (pe == null || pe <= cf.tara || pe > cf.cheio + 5) erros.push(`Troca ${i + 1}: peso do barril que entra entre ${fmtNum(cf.tara)} e ${fmtNum(cf.cheio)} kg.`);
     }
   });
+  if (PT.mexeu.finoDeix && PT.finoDeixado !== '' && !(ptNum(PT.finoDeixado) >= 0)) erros.push('Fino Barril: peso do barril deixado inválido.');
+  if (PT.mexeu.finoDesp && PT.finoDesp !== '' && !(ptNum(PT.finoDesp) >= 0)) erros.push('Fino Barril: fino desperdiçado inválido.');
   PT.stockMovs.forEach((m, i) => {
     if (PT.done[m.ref]) return;
     if (!m.produto_id || !((ptNum(m.qtd) || 0) > 0)) erros.push(`Movimento de produto ${i + 1}: falta o produto ou a quantidade.`);
@@ -12567,6 +12622,13 @@ async function ptGravar() {
       }
       PT.done[tr.ref] = true; ptGuardarRascunho();
     }
+    // 3c. Peso do barril deixado (folha de Stock) e fino desperdiçado.
+    if (PT.mexeu.finoDeix && fb && PT.finoDeixado !== '') {
+      passo('A gravar o peso do barril deixado…');
+      const fbRow = ((PT.turnoFull && PT.turnoFull.stock) || []).find((x) => isFinoBarrilNome(x.produto_nome));
+      await api('PUT', `/turnos/${tid}/stock`, { produto_id: fb.id, deixado: ptNum(PT.finoDeixado), fechados: fbRow ? (parseFloat(fbRow.fechados) || 0) : 0 });
+    }
+    if (PT.mexeu.finoDesp) await api('PUT', `/turnos/${tid}/fino-calc`, { desperdicio: ptNum(PT.finoDesp) || 0 });
     // 4. Entradas / saídas de produtos.
     for (const m of PT.stockMovs) {
       if (PT.done[m.ref]) continue;
@@ -13077,13 +13139,12 @@ function relatorioFinoBarril(t) {
   const enc = num(b.encontrado !== undefined ? b.encontrado : row.encontrado);
   const dei = num(b.deixado !== undefined ? b.deixado : row.deixado);
   const tara = finoCfg().tara, cheio = finoCfg().cheio;
-  let trocas = 0, restoLiq = 0;
+  let trocas = 0;
   const raw = window.__mvEntradasRaw && window.__mvEntradasRaw.tid === String(t.id) ? window.__mvEntradasRaw.rows : [];
   raw.filter((r) => prodIdKey(r.produto_id) === pid).forEach((r) => {
-    const n = String(r.notas || '');
-    if (r.tipo !== 'tirar' && /^(Barril novo|Barril USADO a entrar|TROCA::)/.test(n)) trocas++;
-    if (r.tipo === 'tirar' && /^Barril retirado SEM acabar/.test(n)) restoLiq += parseFloat(r.quantidade) || 0;
+    if (r.tipo !== 'tirar' && /^(Barril novo|Barril USADO a entrar|TROCA::)/.test(String(r.notas || ''))) trocas++;
   });
+  const desperdicio = ((S.__finoDesp || {})[String(t.id)]) || 0;
   const naFolha = new Set((t.stock || []).map((x) => prodIdKey(x.produto_id)));
   const porProd = {};
   (window.__stockosPedidosBalcao || []).forEach((p) => (p.linhas || []).forEach((ln) => {
@@ -13099,19 +13160,31 @@ function relatorioFinoBarril(t) {
   const vendas = Object.values(porProd).map((x) => ({ ...x, kg: Math.round(x.qtd * x.kgc * 1000) / 1000 })).sort((a, c) => c.kg - a.kg);
   const kgBalcao = vendas.reduce((a, x) => a + x.kg, 0);
   const valorBalcao = vendas.reduce((a, x) => a + x.valor, 0);
-  const liq = (v) => Math.max(0, v - tara);
-  const ok = Number.isFinite(enc) && Number.isFinite(dei);
-  const liqIni = ok ? liq(enc) : NaN, liqFim = ok ? liq(dei) : NaN;
-  const entradaKg = trocas * (cheio - tara);
-  const kgVend = ok ? liqIni + entradaKg - restoLiq - liqFim : NaN;
-  const difKg = ok ? kgVend - kgBalcao : NaN;
+  const conta = finoVendaPesos(enc, dei, trocas, desperdicio);
+  const ok = conta.ok;
+  const kgCopo = finoCfg().kg_copo;
+  const difKg = ok ? conta.kgCopos - kgBalcao : NaN;
   const kzPorKg = kgBalcao > 0 ? valorBalcao / kgBalcao : 0;
   const r3 = (v) => Math.round(v * 1000) / 1000;
   return {
-    tara, cheio, enc, dei, trocas, restoLiq: r3(restoLiq), liqIni: r3(liqIni), liqFim: r3(liqFim), entradaKg: r3(entradaKg),
-    kgVend: r3(kgVend), vendas, kgBalcao: r3(kgBalcao), valorBalcao, difKg: r3(difKg),
-    kgCopo: finoCfg().kg_copo, difCopos: Math.round(difKg / finoCfg().kg_copo * 10) / 10, difKz: Math.round(difKg * kzPorKg), ok
+    tara, cheio, enc, dei, trocas, conta, kgVend: conta.kg, desperdicio: conta.desp || 0, kgCopos: conta.kgCopos, coposVend: conta.copos,
+    vendas, kgBalcao: r3(kgBalcao), coposBalcao: Math.round(kgBalcao / kgCopo * 10) / 10, valorBalcao, difKg: r3(difKg),
+    kgCopo, difCopos: Math.round(difKg / kgCopo * 10) / 10, difKz: Math.round(difKg * kzPorKg), ok
   };
+}
+/** Guarda o fino desperdiçado (kg) do turno aberto. */
+async function guardarFinoDesperdicio(valor) {
+  const tid = S.turnoData && String(S.turnoData.id);
+  if (!tid) return;
+  const x = Math.max(0, parseFloat(String(valor).replace(',', '.')) || 0);
+  S.__finoDesp = S.__finoDesp || {};
+  S.__finoDesp[tid] = x;
+  renderRelatorioFino();
+  try {
+    await api('PUT', `/turnos/${encodeURIComponent(tid)}/fino-calc`, { desperdicio: x });
+    turnoMsgOk('Fino desperdiçado guardado');
+    setTimeout(() => turnoMsgIdle(), 1600);
+  } catch (e) { turnoMsgErr(e.message); }
 }
 /** Cartão no Caixa com o relatório do Fino Barril. */
 function renderRelatorioFino() {
@@ -13134,18 +13207,32 @@ function renderRelatorioFino() {
     if (S.turnoData) atualizarContadorTrocasBarril(S.turnoData.id, pidB).catch(() => {});
   }
   const L = (a, b2, st) => `<div style="display:flex;justify-content:space-between;gap:10px${st ? ';' + st : ''}"><span style="color:#94a3b8">${a}</span><span>${b2}</span></div>`;
-  if (!r.ok) { mount.innerHTML = '<span style="color:#64748b;font-size:13px">Falta o peso encontrado ou deixado do Fino Barril.</span>'; return; }
+  const tid = String(S.turnoData && S.turnoData.id);
+  // Fino desperdiçado (kg) do turno — guardado com os valores do Fino.
+  if (S.turnoData && !(S.__finoDesp && tid in S.__finoDesp)) {
+    S.__finoDesp = S.__finoDesp || {};
+    S.__finoDesp[tid] = 0;
+    api('GET', `/turnos/${encodeURIComponent(tid)}/fino-calc`).then((d) => {
+      const x = parseFloat(d && d.desperdicio);
+      if (Number.isFinite(x) && x > 0) { S.__finoDesp[tid] = x; renderRelatorioFino(); }
+    }).catch(() => {});
+  }
+  const despHtml = `<label style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin:2px 0 8px;font-size:13px;color:#cbd5e1">
+      <span>🗑️ Fino desperdiçado (kg)<br><small style="color:#64748b">espuma, copos deitados fora…</small></span>
+      <input type="number" min="0" step="any" inputmode="decimal" value="${(S.__finoDesp || {})[tid] || ''}" placeholder="0" ${S.turnoCanEdit || (S.user && S.user.role === 'admin') ? '' : 'disabled'}
+        onchange="guardarFinoDesperdicio(this.value)" style="width:100px;background:#0f172a;color:#f1f5f9;border:1px solid #334155;border-radius:8px;padding:6px 8px;text-align:right"/></label>`;
+  if (!r.ok) { mount.innerHTML = despHtml + '<span style="color:#64748b;font-size:13px">Falta o peso encontrado ou o peso do barril deixado (pesa o barril no fim do turno e escreve-o no Deixado do Fino Barril, na aba Stock).</span>'; return; }
   const cor = Math.abs(r.difKg) < 0.1 ? '#86efac' : r.difKg > 0 ? '#f87171' : '#fb923c';
-  mount.innerHTML = `<div style="font-size:13px;line-height:1.7">
-    ${L('Líquido no início', `${fmtNum(r.enc)} − ${fmtNum(r.tara)} = ${fmtNum(r.liqIni)} kg`)}
-    ${r.trocas ? L('Barris novos', `${r.trocas} × (${fmtNum(r.cheio)} − ${fmtNum(r.tara)}) = +${fmtNum(r.entradaKg)} kg`) : ''}
-    ${r.restoLiq ? L('Retirado sem acabar', `−${fmtNum(r.restoLiq)} kg`) : ''}
-    ${L('Líquido no fim', `${fmtNum(r.dei)} − ${fmtNum(r.tara)} = ${fmtNum(r.liqFim)} kg`)}
-    ${L('<strong style="color:#cbd5e1">Kg vendidos (barril)</strong>', `<strong>${fmtNum(r.kgVend)} kg</strong> · ${fmtNum(Math.round(r.kgVend / r.kgCopo * 10) / 10)} copos de ${fmtNum(r.kgCopo)}`, 'border-top:1px dashed #334155;margin-top:4px;padding-top:4px')}
+  mount.innerHTML = `${despHtml}<div style="font-size:13px;line-height:1.7">
+    ${L('Peso encontrado · deixado', `${fmtNum(r.enc)} kg · ${fmtNum(r.dei)} kg${r.trocas ? ` · ${r.trocas} troca${r.trocas === 1 ? '' : 's'}` : ''}`)}
+    ${finoContaLinhas(r.conta).map(([a, b2]) => L(a, b2)).join('')}
+    ${L('<strong style="color:#cbd5e1">Kg vendidos (barris)</strong>', `<strong>${fmtNum(r.kgVend)} kg</strong>`, 'border-top:1px dashed #334155;margin-top:4px;padding-top:4px')}
+    ${r.desperdicio ? L('Fino desperdiçado', `−${fmtNum(r.desperdicio)} kg`) : ''}
+    ${L('<strong style="color:#cbd5e1">Copos vendidos</strong>', `<strong style="color:#93c5fd">${fmtNum(r.kgCopos)} ÷ ${fmtNum(r.kgCopo)} = ${fmtNum(r.coposVend)} copos</strong>`)}
     <div style="color:#94a3b8;margin-top:6px">Vendido no balcão</div>
     ${r.vendas.length ? r.vendas.map((x) => L(escapeHtml(x.nome), `${fmtNum(x.qtd)} × ${fmtNum(x.kgc)} = ${fmtNum(x.kg)} kg · ${fmt(x.valor)}`)).join('') : '<div style="color:#64748b">Sem pedidos de Fino.</div>'}
-    ${L('<strong style="color:#cbd5e1">Total balcão</strong>', `<strong>${fmtNum(r.kgBalcao)} kg · ${fmt(r.valorBalcao)}</strong>`)}
-    ${L('Diferença (barril − balcão)', `<strong style="color:${cor}">${Math.abs(r.difKg) < 0.1 ? '✓ bate' : `${r.difKg > 0 ? '+' : '−'}${fmtNum(Math.abs(r.difKg))} kg · ≈ ${fmtNum(Math.abs(r.difCopos))} copos · ≈ ${fmt(Math.abs(r.difKz))}`}</strong>`, 'border-top:1px dashed #334155;margin-top:4px;padding-top:4px')}
+    ${L('<strong style="color:#cbd5e1">Total balcão</strong>', `<strong>${fmtNum(r.kgBalcao)} kg · ${fmtNum(r.coposBalcao)} copos · ${fmt(r.valorBalcao)}</strong>`)}
+    ${L('Diferença (barris − balcão)', `<strong style="color:${cor}">${Math.abs(r.difKg) < 0.1 ? '✓ bate' : `${r.difKg > 0 ? '+' : '−'}${fmtNum(Math.abs(r.difKg))} kg · ≈ ${fmtNum(Math.abs(r.difCopos))} copos · ≈ ${fmt(Math.abs(r.difKz))}`}</strong>`, 'border-top:1px dashed #334155;margin-top:4px;padding-top:4px')}
   </div>`;
 }
 
@@ -13214,7 +13301,7 @@ async function abrirCalculadoraCopos() {
         <div style="font-size:12px;color:#c4b5fd;margin:8px 0 2px">Barril</div>
         ${campo('cc-tara', 'Tara do barril (vasilhame) kg', cfgF.tara, 'barril vazio')}
         ${campo('cc-cheio', 'Peso do barril cheio (kg)', cfgF.cheio, 'barril novo, selado')}
-        ${campo('cc-kgcopo', 'Kg do copo de referência', cfgF.kg_copo, 'para mostrar a diferença em copos')}
+        ${campo('cc-kgcopo', 'Kg do copo', cfgF.kg_copo, 'copos vendidos = kg vendidos ÷ este valor')}
         <div style="font-size:12px;color:#c4b5fd;margin:10px 0 2px">Produtos de Fino</div>
         <div style="font-size:11px;color:#94a3b8;margin:2px 0 6px">Marca os produtos que saem do Fino Barril e o peso de cada venda (kg). Fica gravado no produto.</div>
         ${(cfgF.candidatos || []).map((c) => {
@@ -13240,8 +13327,8 @@ async function abrirCalculadoraCopos() {
       <div style="font-size:11px;color:#94a3b8;margin-bottom:4px">Pesos do turno <strong>brutos</strong>, como na balança (com o vasilhame).</div>
       ${campo('cc-enc', 'Peso encontrado (kg)', b.encontrado, 'barril no início do turno')}
       ${campo('cc-trocas', 'Trocas de barril (barris novos)', nTrocas, 'barris cheios postos no turno')}
-      ${campo('cc-retirado', 'Peso do barril retirado sem acabar (kg)', restoKg > 0 ? Math.round((restoKg + finoCfg().tara) * 1000) / 1000 : 0, '0 se os barris trocados estavam vazios')}
       ${campo('cc-deix', 'Peso deixado (kg)', b.deixado, 'pesa o barril no fim do turno')}
+      ${campo('cc-desp', 'Fino desperdiçado (kg)', (S.__finoDesp || {})[String(t.id)] || 0, 'espuma, copos deitados fora…')}
       <div id="cc-res" style="margin-top:12px;padding:10px 12px;background:#0f172a;border:1px solid #334155;border-radius:10px;font-size:13px;line-height:1.7"></div>
       ${adminHtml}
     </div>`;
@@ -13258,19 +13345,16 @@ async function abrirCalculadoraCopos() {
   };
   const calcular = () => {
     const tara = v('cc-tara') || 0, enc = v('cc-enc'), tro = v('cc-trocas') || 0, cheio = v('cc-cheio') || 0;
-    const retirado = v('cc-retirado') || 0, dei = v('cc-deix'), kgc = v('cc-kgcopo');
+    const desp = v('cc-desp') || 0, dei = v('cc-deix'), kgc = v('cc-kgcopo');
     const el = document.getElementById('cc-res');
     if (!Number.isFinite(enc) || !Number.isFinite(dei) || !(kgc > 0)) {
       el.innerHTML = '<span style="color:#94a3b8">Preenche o peso encontrado, o deixado e o kg por copo.</span>';
       return;
     }
-    // Líquido = peso bruto − vasilhame (nunca negativo).
-    const liq = (bruto) => Math.max(0, bruto - tara);
-    const liqIni = liq(enc), liqFim = liq(dei);
-    const entradaKg = tro * liq(cheio);
-    const resto = retirado > 0 ? liq(retirado) : 0;
-    const kgVend = liqIni + entradaKg - resto - liqFim;
-    const difKg = kgVend - kgBalcao;
+    const cfgCalc = { tara, cheio, kg_copo: kgc };
+    const conta = finoVendaPesos(enc, dei, tro, desp, cfgCalc);
+    const kgVend = conta.kg;
+    const difKg = conta.kgCopos - kgBalcao;
     const difCopos = difKg / kgc;
     const kzPorKg = kgBalcao > 0 ? valorBalcao / kgBalcao : 0;
     const corDif = Math.abs(difKg) < kgc / 2 ? '#86efac' : difKg > 0 ? '#f87171' : '#fb923c';
@@ -13278,18 +13362,20 @@ async function abrirCalculadoraCopos() {
       ? vendasFino.map((x) => `<div style="display:flex;justify-content:space-between;color:#cbd5e1"><span>${escapeHtml(x.nome)}</span><span>${fmtNum(x.qtd)} × ${fmtNum(x.kgc)} = ${fmtNum(Math.round(x.qtd * x.kgc * 1000) / 1000)} kg · ${fmt(x.valor)}</span></div>`).join('')
       : '<div style="color:#64748b">Sem pedidos de Fino neste turno.</div>';
     el.innerHTML = `
-      <div style="display:flex;justify-content:space-between"><span style="color:#94a3b8">Líquido no início</span><span>${fmtNum(enc)} − ${fmtNum(tara)} = ${fmtNum(liqIni)} kg</span></div>
-      ${tro ? `<div style="display:flex;justify-content:space-between"><span style="color:#94a3b8">Barris novos</span><span>${fmtNum(tro)} × (${fmtNum(cheio)} − ${fmtNum(tara)}) = +${fmtNum(entradaKg)} kg</span></div>` : ''}
-      ${resto ? `<div style="display:flex;justify-content:space-between"><span style="color:#94a3b8">Barril retirado</span><span>${fmtNum(retirado)} − ${fmtNum(tara)} = −${fmtNum(resto)} kg</span></div>` : ''}
-      <div style="display:flex;justify-content:space-between"><span style="color:#94a3b8">Líquido no fim</span><span>${fmtNum(dei)} − ${fmtNum(tara)} = ${fmtNum(liqFim)} kg</span></div>
-      <div style="display:flex;justify-content:space-between;border-top:1px dashed #334155;margin-top:4px;padding-top:4px"><span style="color:#cbd5e1">Kg vendidos</span><strong>${fmtNum(Math.round(kgVend * 1000) / 1000)} kg</strong></div>
-      <div style="display:flex;justify-content:space-between;font-size:15px"><span style="color:#cbd5e1">= copos de ${fmtNum(kgc)} kg</span><strong style="color:#93c5fd">${fmtNum(Math.round(kgVend / kgc * 10) / 10)}</strong></div>
+      ${!tro
+        ? `<div style="display:flex;justify-content:space-between"><span style="color:#94a3b8">Sem troca: encontrado − deixado</span><span>${fmtNum(enc)} − ${fmtNum(dei)} = ${fmtNum(conta.primeiro)} kg</span></div>`
+        : `<div style="display:flex;justify-content:space-between"><span style="color:#94a3b8">1.º barril: encontrado − vasilhame</span><span>${fmtNum(enc)} − ${fmtNum(tara)} = ${fmtNum(conta.primeiro)} kg</span></div>
+      ${conta.meio ? `<div style="display:flex;justify-content:space-between"><span style="color:#94a3b8">Barris do meio</span><span>${fmtNum(tro - 1)} × ${FINO_KG_BARRIL_MEIO} = ${fmtNum(conta.meio)} kg</span></div>` : ''}
+      <div style="display:flex;justify-content:space-between"><span style="color:#94a3b8">Último barril: selado − deixado</span><span>${fmtNum(cheio)} − ${fmtNum(dei)} = ${fmtNum(conta.ultimo)} kg</span></div>`}
+      <div style="display:flex;justify-content:space-between;border-top:1px dashed #334155;margin-top:4px;padding-top:4px"><span style="color:#cbd5e1">Kg vendidos</span><strong>${fmtNum(kgVend)} kg</strong></div>
+      ${desp ? `<div style="display:flex;justify-content:space-between"><span style="color:#94a3b8">Fino desperdiçado</span><span>−${fmtNum(desp)} kg</span></div>` : ''}
+      <div style="display:flex;justify-content:space-between;font-size:15px"><span style="color:#cbd5e1">Copos vendidos (${fmtNum(conta.kgCopos)} ÷ ${fmtNum(kgc)})</span><strong style="color:#93c5fd">${fmtNum(conta.copos)}</strong></div>
       <div style="margin-top:8px;padding-top:6px;border-top:1px dashed #334155;color:#94a3b8">Vendido no balcão</div>
       ${linhasFino}
       <div style="display:flex;justify-content:space-between"><span style="color:#cbd5e1">Total balcão</span><strong>${fmtNum(Math.round(kgBalcao * 1000) / 1000)} kg · ${fmt(valorBalcao)}</strong></div>
       <div style="display:flex;justify-content:space-between;margin-top:6px;padding-top:6px;border-top:1px dashed #334155"><span style="color:#94a3b8">Diferença (barril − balcão)</span><strong style="color:${corDif}">${Math.abs(difKg) < kgc / 2 ? '✓ bate' : `${difKg > 0 ? '+' : '−'}${fmtNum(Math.round(Math.abs(difKg) * 1000) / 1000)} kg`}</strong></div>
       ${Math.abs(difKg) >= kgc / 2 ? `<div style="display:flex;justify-content:space-between"><span style="color:#94a3b8">${difKg > 0 ? 'Saiu do barril sem pedido' : 'A mais no balcão'}</span><span style="color:${corDif}">≈ ${fmtNum(Math.round(Math.abs(difCopos) * 10) / 10)} copos de ${fmtNum(kgc)} kg${kzPorKg ? ` · ≈ ${fmt(Math.round(Math.abs(difKg) * kzPorKg))}` : ''}</span></div>` : ''}
-      ${kgVend < 0 ? '<div style="color:#fb923c;margin-top:4px">⚠ O deixado é maior do que o que havia — confere os pesos.</div>' : ''}
+      ${kgVend < 0 ? '<div style="color:#fb923c;margin-top:4px">⚠ O deixado é maior do que o que havia — confere os pesos e as trocas.</div>' : ''}
       ${enc > 0 && enc < tara ? '<div style="color:#fb923c;margin-top:4px">⚠ O peso encontrado é menor que a tara — confere se é o peso bruto.</div>' : ''}`;
   };
   div.querySelectorAll('input:not(.cc-fp-inc):not(.cc-fp-kg)').forEach((i) => {
@@ -13382,7 +13468,7 @@ async function abrirCalculadoraBalcao() {
       <div style="font-size:11px;color:#c4b5fd;margin:8px 0 2px">Tara ${fmtNum(cfg.tara)} kg · barril cheio ${fmtNum(cfg.cheio)} kg (definidos pelo admin)</div>
       ${campo('cb-enc', 'Peso encontrado (kg)', num(gv('encontrado', r.enc)), 'barril no início do turno (bruto)')}
       ${campo('cb-trocas', 'Trocas de barril (barris novos)', gv('trocas', r.trocas), '')}
-      ${campo('cb-retirado', 'Peso do barril retirado sem acabar (kg)', gv('retirado', r.restoLiq ? Math.round((r.restoLiq + cfg.tara) * 1000) / 1000 : 0), '0 se estavam vazios')}
+      ${campo('cb-desp', 'Fino desperdiçado (kg)', gv('desperdicio', r.desperdicio || 0), 'espuma, copos deitados fora…')}
       ${campo('cb-agora', 'Peso na balança agora (kg)', num(gv('agora', NaN)), 'opcional — para comparar')}
       <div style="display:flex;align-items:center;gap:10px;margin-top:6px;flex-wrap:wrap">
         <button type="button" id="cb-guardar" class="btn btn-primary btn-sm">💾 Guardar</button>
@@ -13410,13 +13496,15 @@ async function abrirCalculadoraBalcao() {
     kgBalcao = Math.round(kgBalcao * 1000) / 1000;
     const tot = document.getElementById('cb-tot');
     if (tot) tot.innerHTML = `<span style="color:#cbd5e1">Total vendido</span><strong>${fmtNum(kgBalcao)} kg · ${fmt(valorBalcao)} <small style="color:#94a3b8;font-weight:400">(${fmtNum(Math.round(kgBalcao / cfg.kg_copo * 10) / 10)} copos de ${fmtNum(cfg.kg_copo)})</small></strong>`;
-    const enc = v('cb-enc'), tro = v('cb-trocas') || 0, ret = v('cb-retirado') || 0, agora = v('cb-agora');
+    const enc = v('cb-enc'), tro = Math.max(0, Math.round(v('cb-trocas') || 0)), desp = v('cb-desp') || 0, agora = v('cb-agora');
     if (!Number.isFinite(enc)) { el.innerHTML = '<span style="color:#94a3b8">Preenche o peso encontrado.</span>'; return; }
-    const liq = (b) => Math.max(0, b - cfg.tara);
-    const entra = tro * liq(cfg.cheio);
-    const resto = ret > 0 ? liq(ret) : 0;
-    const esperadoLiq = liq(enc) + entra - resto - kgBalcao;
-    const esperado = Math.max(cfg.tara, esperadoLiq + cfg.tara);
+    // Regra dos barris ao contrário: que peso deixado dá estes kg vendidos?
+    // sem troca: deixado = encontrado − vendido; com trocas:
+    // deixado = (encontrado − tara) + 50 × barris do meio + selado − vendido.
+    const totalKg = kgBalcao + desp;
+    const meio = tro > 1 ? (tro - 1) * FINO_KG_BARRIL_MEIO : 0;
+    const esperado = tro ? (enc - cfg.tara) + meio + cfg.cheio - totalKg : enc - totalKg;
+    const esperadoLiq = esperado - cfg.tara;
     const r3 = (x) => Math.round(x * 1000) / 1000;
     let comp = '';
     if (Number.isFinite(agora)) {
@@ -13427,13 +13515,16 @@ async function abrirCalculadoraBalcao() {
         <div style="display:flex;justify-content:space-between"><span style="color:#94a3b8">Diferença</span><strong style="color:${cor}">${Math.abs(dif) < cfg.kg_copo / 2 ? '✓ bate' : `${dif > 0 ? '−' : '+'}${fmtNum(Math.abs(dif))} kg · ≈ ${fmtNum(Math.round(Math.abs(dif) / cfg.kg_copo * 10) / 10)} copos${kzKg ? ` · ≈ ${fmt(Math.round(Math.abs(dif) * kzKg))}` : ''} ${dif > 0 ? '(saiu sem pedido)' : '(a mais no barril)'}`}</strong></div>`;
     }
     el.innerHTML = `
-      <div style="display:flex;justify-content:space-between"><span style="color:#94a3b8">Líquido no início</span><span>${fmtNum(enc)} − ${fmtNum(cfg.tara)} = ${fmtNum(r3(liq(enc)))} kg</span></div>
-      ${tro ? `<div style="display:flex;justify-content:space-between"><span style="color:#94a3b8">Barris novos</span><span>+${fmtNum(r3(entra))} kg</span></div>` : ''}
-      ${resto ? `<div style="display:flex;justify-content:space-between"><span style="color:#94a3b8">Retirado sem acabar</span><span>−${fmtNum(r3(resto))} kg</span></div>` : ''}
-      <div style="display:flex;justify-content:space-between"><span style="color:#94a3b8">Vendido</span><span>−${fmtNum(kgBalcao)} kg</span></div>
+      ${tro
+        ? `<div style="display:flex;justify-content:space-between"><span style="color:#94a3b8">1.º barril: encontrado − vasilhame</span><span>${fmtNum(r3(enc - cfg.tara))} kg</span></div>
+      ${meio ? `<div style="display:flex;justify-content:space-between"><span style="color:#94a3b8">Barris do meio</span><span>${fmtNum(tro - 1)} × ${FINO_KG_BARRIL_MEIO} = ${fmtNum(meio)} kg</span></div>` : ''}
+      <div style="display:flex;justify-content:space-between"><span style="color:#94a3b8">Último barril (selado)</span><span>${fmtNum(cfg.cheio)} kg</span></div>`
+        : `<div style="display:flex;justify-content:space-between"><span style="color:#94a3b8">Encontrado</span><span>${fmtNum(enc)} kg</span></div>`}
+      <div style="display:flex;justify-content:space-between"><span style="color:#94a3b8">Vendido no balcão</span><span>−${fmtNum(kgBalcao)} kg</span></div>
+      ${desp ? `<div style="display:flex;justify-content:space-between"><span style="color:#94a3b8">Fino desperdiçado</span><span>−${fmtNum(desp)} kg</span></div>` : ''}
       <div style="display:flex;justify-content:space-between;font-size:15px;border-top:1px dashed #334155;margin-top:4px;padding-top:4px"><span style="color:#cbd5e1">Peso esperado do barril</span><strong style="color:#93c5fd">${fmtNum(r3(esperado))} kg</strong></div>
       <div style="color:#64748b;font-size:11px">= ${fmtNum(r3(Math.max(0, esperadoLiq)))} kg de cerveja + ${fmtNum(cfg.tara)} kg de vasilhame</div>
-      ${esperadoLiq < 0 ? '<div style="color:#fb923c">⚠ O balcão vendeu mais do que havia no barril — falta registar uma troca?</div>' : ''}
+      ${esperadoLiq < -0.05 ? '<div style="color:#fb923c">⚠ O balcão vendeu mais do que havia no barril — falta registar uma troca?</div>' : ''}
       ${comp}`;
   };
   div.querySelectorAll('input').forEach((i) => { i.oninput = () => { calcular(); const g = document.getElementById('cb-guardado'); if (g) { g.style.color = '#fbbf24'; g.textContent = 'Alterações por guardar.'; } }; });
@@ -13441,8 +13532,11 @@ async function abrirCalculadoraBalcao() {
     const g = document.getElementById('cb-guardado');
     try {
       const d = await api('PUT', `/turnos/${encodeURIComponent(t.id)}/fino-calc`, {
-        encontrado: v('cb-enc'), trocas: v('cb-trocas'), retirado: v('cb-retirado'), agora: v('cb-agora')
+        encontrado: v('cb-enc'), trocas: v('cb-trocas'), desperdicio: v('cb-desp') || 0, agora: v('cb-agora')
       });
+      S.__finoDesp = S.__finoDesp || {};
+      S.__finoDesp[String(t.id)] = v('cb-desp') || 0;
+      renderRelatorioFino();
       g.style.color = '#86efac';
       g.textContent = `Guardado ${new Date(d.guardado_em).toLocaleString('pt-PT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}${d.guardado_por ? ` por ${d.guardado_por}` : ''}`;
     } catch (e) { g.style.color = '#f87171'; g.textContent = e.message; }

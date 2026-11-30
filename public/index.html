@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-11-30-ficha-produtos">
+<html lang="pt" data-stockos-ui="2026-11-30-ficha-stock">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -11315,7 +11315,8 @@ async function dadosFichaTurno() {
     venda: lista.filter((p) => p.categoria === 'menu' || (p.categoria === 'bebida' && !isFinoBarrilNome(p.nome)) || p.venda_avulso)
       .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt')),
     // Produtos da folha de Stock do turno, por categoria (para a secção 4).
-    folha: ((t && t.stock) || []).map((r) => ({ nome: r.produto_nome, categoria: r.categoria || 'outro' }))
+    folha: ((t && t.stock) || []).map((r) => ({ nome: r.produto_nome, categoria: r.categoria || 'outro',
+      enc: r.encontrado != null && r.encontrado !== '' ? parseFloat(r.encontrado) : null }))
       .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt')),
     encFino: fbRow && fbRow.encontrado != null && fbRow.encontrado !== '' ? parseFloat(fbRow.encontrado) : null,
     cfg: finoCfg()
@@ -11327,48 +11328,47 @@ function fichaManualHtml(d) {
   const tab = (cab, n, larg) => `<table><thead><tr><th style="width:7mm">Nº</th>${cab.map((c, i) => `<th${larg && larg[i] ? ` style="width:${larg[i]}"` : ''}>${c}</th>`).join('')}</tr></thead><tbody>${vazias(n, cab)}</tbody></table>`;
   const chk = (t) => `<span class="fx-chk"></span>${t}`;
   const c = d.cfg;
+  // Tabela do Stock (como na aba 📊 Stock) + coluna Venda.
+  const cats = { menu: 'Menu', ingredientes: 'Ingredientes', bebida: 'Bebidas' };
+  const grupos = {};
+  d.folha.forEach((p) => { const g = cats[p.categoria] ? p.categoria : 'outro'; (grupos[g] = grupos[g] || []).push(p); });
+  const linhaVazia = '<tr class="fx-p"><td></td><td></td><td></td><td></td><td></td><td></td></tr>';
+  const stockHtml = `<table><thead><tr><th>Produto</th><th style="width:20mm">Encontrado</th><th style="width:18mm">Entrada</th><th style="width:18mm">Saída</th><th style="width:20mm">Deixado</th><th style="width:20mm">Venda</th></tr></thead><tbody>
+      ${['menu', 'ingredientes', 'bebida', 'outro'].filter((g) => grupos[g]).map((g) => `<tr class="fx-cat"><td colspan="6">${cats[g] || 'Outros'}</td></tr>`
+        + grupos[g].map((p) => `<tr class="fx-p"><td>${e(p.nome)}</td><td style="text-align:right;color:#444">${p.enc != null ? tlMil(fmtNum(p.enc)) : ''}</td><td></td><td></td><td></td><td></td></tr>`).join('')).join('')}
+      <tr class="fx-cat"><td colspan="6">Produtos novos (escrever o nome)</td></tr>
+      ${linhaVazia.repeat(4)}
+    </tbody></table>`;
   return `<div class="a4doc fx">
     <h1>${e(d.loja)} — Ficha do turno</h1>
-    <div class="a4-sub">Preencher à mão e depois passar para o sistema em «📝 Preencher turno» (mesma ordem).</div>
+    <div class="a4-sub">Preencher à mão e depois passar para o sistema em «📝 Preencher turno».</div>
     <div class="fx-cab"><div>Data: <b>${d.data ? xlDataPt(d.data) : ''}</b></div><div>Turno: <b>${e(d.turno)}</b></div><div>Responsável:</div></div>
 
     <h2>1. Quem trabalhou</h2>
     <div class="fx-pess">${d.pessoas.map((n) => `<div>${chk(e(n))}</div>`).join('') || '<div>(escrever os nomes)</div>'}<div>${chk('Outro: ____________')}</div></div>
 
-    <h2>2. Pedidos do balcão</h2>
-    <div class="fx-nota">Um pedido por linha. Pagamento: D = Dinheiro · T = TPA · Tr = Transferência.</div>
-    ${tab(['Produtos e quantidades (ex.: 2 Fanta, 1 Sopa)', 'Pagamento', 'Promotor'], 22, ['', '22mm', '30mm'])}
+    <h2>2. Stock</h2>
+    <div class="fx-nota">Encontrado já vem do turno anterior. Venda = Encontrado + Entrada − Saída − Deixado.</div>
+    ${stockHtml}
 
-    <h2 class="fx-quebra">3. Fino Barril</h2>
+    <h2>3. Fino Barril</h2>
     <div class="fx-nota">Vasilhame ${fmtNum(c.tara)} kg · barril selado ${fmtNum(c.cheio)} kg · barril do meio ${FINO_KG_BARRIL_MEIO} kg · copo ${fmtNum(c.kg_copo)} kg.</div>
     <table class="a4-kv" style="width:100%">
       <tr class="fx-l"><td style="width:55%">Peso do barril encontrado (kg)</td><td>${d.encFino != null ? `<b>${fmtNum(d.encFino)}</b> (do turno anterior)` : ''}</td></tr>
       <tr class="fx-l"><td>⚖️ Peso do barril deixado — pesar no fim (kg)</td><td></td></tr>
       <tr class="fx-l"><td>🗑️ Fino desperdiçado (kg)</td><td></td></tr>
       <tr class="fx-l"><td>Barris selados contados (novos, por usar)</td><td></td></tr>
+      <tr class="fx-l"><td>Trocas de barril (quantas)</td><td></td></tr>
     </table>
-    <h3>Trocas de barril</h3>
-    ${tab(['Barril que SAI', 'Motivo (se saiu sem acabar)', 'Peso que sai (kg)', 'Barril que ENTRA', 'Peso que entra (kg)'], 4,
-      ['30mm', '', '22mm', '30mm', '22mm']).replace(/<td><\/td><td><\/td><td><\/td><td><\/td><td><\/td>/g,
-      `<td style="font-size:8pt">${chk('acabou')}<br>${chk('sem acabar')}</td><td></td><td></td><td style="font-size:8pt">${chk('novo')}<br>${chk('usado')}</td><td></td>`)}
+    <h3>OBS do Fino Barril</h3>
+    <div class="fx-obs"><div></div><div></div><div></div></div>
 
     <h2>4. Entradas e saídas de produtos</h2>
-    <div class="fx-nota">Escrever só nos produtos que tiveram movimento. Compra = quantidade comprada e o preço pago (sai da caixa). Perda = estragado, partido… As últimas linhas são para produtos novos.</div>
-    <table><thead><tr><th>Produto</th><th style="width:20mm">Entrada do armazém</th><th style="width:16mm">Compra (qtd)</th><th style="width:20mm">Preço pago (Kz)</th><th style="width:16mm">Saída / perda</th><th style="width:34mm">Nota</th></tr></thead><tbody>
-      ${(() => {
-        const cats = { menu: 'Menu', ingredientes: 'Ingredientes', bebida: 'Bebidas' };
-        const ordem = ['menu', 'ingredientes', 'bebida'];
-        const grupos = {};
-        d.folha.forEach((p) => { const g = cats[p.categoria] ? p.categoria : 'outro'; (grupos[g] = grupos[g] || []).push(p); });
-        return [...ordem, 'outro'].filter((g) => grupos[g]).map((g) => `<tr class="fx-cat"><td colspan="6">${cats[g] || 'Outros'}</td></tr>`
-          + grupos[g].map((p) => `<tr class="fx-p"><td>${e(p.nome)}</td><td></td><td></td><td></td><td></td><td></td></tr>`).join('')).join('');
-      })()}
-      <tr class="fx-cat"><td colspan="6">Produtos novos (escrever o nome)</td></tr>
-      ${'<tr class="fx-p"><td></td><td></td><td></td><td></td><td></td><td></td></tr>'.repeat(4)}
-    </tbody></table>
+    <div class="fx-nota">Tipo: A = Entrada do armazém · C = Compra (pago da caixa) · P = Saída / perda.</div>
+    ${tab(['Produto', 'Tipo', 'Quantidade', 'Preço pago (Kz)', 'Nota'], 8, ['', '14mm', '22mm', '26mm', '40mm'])}
 
     <h2>5. Entradas e saídas de dinheiro</h2>
-    ${tab(['Saída / Entrada', 'Descrição', 'Valor (Kz)'], 8, ['28mm', '', '30mm'])}
+    ${tab(['Saída / Entrada', 'Descrição', 'Valor (Kz)'], 6, ['28mm', '', '30mm'])}
 
     <h2>6. Caixa (contado no fecho)</h2>
     <table class="a4-kv" style="width:100%">
@@ -11381,31 +11381,30 @@ function fichaManualHtml(d) {
     <div class="fx-obs"><div></div><div></div><div></div><div></div></div>
 
     <div class="a4-ass"><div>Responsável do turno</div><div>Quem passou para o sistema · data</div></div>
-
-    <h2 class="fx-quebra">Lista de preços (referência)</h2>
-    <div class="fx-ref">${d.venda.map((p) => `<div><span>${e(p.nome)}</span><span>${parseFloat(p.preco) > 0 ? tlMil(fmtNum(p.preco)) : ''}</span></div>`).join('')}</div>
   </div>`;
 }
 /** Ficha em Excel: as mesmas secções, com linhas vazias para preencher. */
 function fichaManualXlsx(d) {
   const H = XL_H, sub = (t) => [{ v: t, b: true, sz: 12, cor: '1F4E79' }];
   const vaz = (n, cols) => Array.from({ length: n }, (_, i) => [i + 1, ...Array(cols).fill('')]);
+  const cats = { menu: 'Menu', ingredientes: 'Ingredientes', bebida: 'Bebidas' };
+  const grupos = {};
+  d.folha.forEach((p) => { const g = cats[p.categoria] ? p.categoria : 'outro'; (grupos[g] = grupos[g] || []).push(p); });
   const linhas = [
     [xlTitulo(`${d.loja} — Ficha do turno`)],
     ['Data', d.data ? xlDataPt(d.data) : '', 'Turno', d.turno, 'Responsável', ''], [],
     sub('1. Quem trabalhou (marcar com X)'), [H('Nome'), H('Trabalhou')], ...d.pessoas.map((n) => [n, '']), [],
-    sub('2. Pedidos do balcão (D = Dinheiro, T = TPA, Tr = Transferência)'), [H('Nº'), H('Produtos e quantidades'), H('Pagamento'), H('Promotor')], ...vaz(30, 3), [],
-    sub('3. Fino Barril'), ['Peso do barril encontrado (kg)', d.encFino != null ? d.encFino : ''], ['Peso do barril deixado (kg)', ''], ['Fino desperdiçado (kg)', ''], ['Barris selados contados', ''], [],
-    [H('Nº'), H('Barril que SAI (acabou / sem acabar)'), H('Motivo'), H('Peso que sai (kg)'), H('Barril que ENTRA (novo / usado)'), H('Peso que entra (kg)')], ...vaz(4, 5), [],
-    sub('4. Entradas e saídas de produtos'), [H('Produto'), H('Entrada do armazém'), H('Compra (qtd)'), H('Preço pago (Kz)'), H('Saída / perda'), H('Nota')],
-    ...d.folha.map((p) => [p.nome, '', '', '', '', '']),
+    sub('2. Stock (Venda = Encontrado + Entrada − Saída − Deixado)'), [H('Produto'), H('Encontrado'), H('Entrada'), H('Saída'), H('Deixado'), H('Venda')],
+    ...['menu', 'ingredientes', 'bebida', 'outro'].filter((g) => grupos[g]).flatMap((g) => [[{ v: cats[g] || 'Outros', b: true, fundo: 'D9D9D9' }], ...grupos[g].map((p) => [p.nome, p.enc != null ? p.enc : '', '', '', '', ''])]),
     [{ v: 'Produtos novos (escrever o nome)', b: true, fundo: 'D9D9D9' }], ...Array.from({ length: 4 }, () => ['', '', '', '', '', '']), [],
+    sub('3. Fino Barril'), ['Peso do barril encontrado (kg)', d.encFino != null ? d.encFino : ''], ['Peso do barril deixado (kg)', ''], ['Fino desperdiçado (kg)', ''], ['Barris selados contados', ''], ['Trocas de barril (quantas)', ''],
+    [{ v: 'OBS do Fino Barril', b: true }], [''], [''], [],
+    sub('4. Entradas e saídas de produtos (A = armazém, C = compra, P = perda)'), [H('Nº'), H('Produto'), H('Tipo'), H('Quantidade'), H('Preço pago (Kz)'), H('Nota')], ...vaz(10, 5), [],
     sub('5. Entradas e saídas de dinheiro'), [H('Nº'), H('Saída / Entrada'), H('Descrição'), H('Valor (Kz)')], ...vaz(8, 3), [],
     sub('6. Caixa'), ['TPA (Kz)', ''], ['Transferência (Kz)', ''], ['Dinheiro (Kz)', ''], [],
     sub('7. Observações'), [''], [''], ['']
   ];
-  const precos = [[xlTitulo('Lista de preços')], [], [H('Produto'), H('Preço (Kz)')], ...d.venda.map((p) => [p.nome, parseFloat(p.preco) || ''])];
-  return criarXlsx([{ nome: 'Ficha do turno', linhas }, { nome: 'Lista de preços', linhas: precos }]);
+  return criarXlsx([{ nome: 'Ficha do turno', linhas }]);
 }
 /** Botão «🗒️ Ficha em branco»: ver em ecrã inteiro, imprimir (ou PDF) ou Excel. */
 async function abrirFichaManual() {

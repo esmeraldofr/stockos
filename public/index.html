@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-11-30-folha-a4">
+<html lang="pt" data-stockos-ui="2026-11-30-ficha-branco">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -11154,7 +11154,7 @@ const TALAO_A4_CSS = `
   .a4doc h3 { font-size: 9.5pt; margin: 8px 0 3px; break-after: avoid; page-break-after: avoid; }
   .a4doc table { border-collapse: collapse; width: 100%; margin: 0 0 6px; }
   .a4doc th, .a4doc td { border: 0.5pt solid #999; padding: 2px 4px; vertical-align: top; }
-  .a4doc th { background: #1F4E79; color: #fff; font-weight: bold; text-align: left; }
+  .a4doc th { background: #1F4E79; color: #fff; font-weight: bold; text-align: left; position: static; }
   .a4doc td.n { text-align: right; white-space: nowrap; }
   .a4doc tr.seccao td { background: #D9D9D9; font-weight: bold; }
   .a4doc tr.total td { font-weight: bold; }
@@ -11268,6 +11268,148 @@ async function abrirFolhaA4Turno() {
   if (!S.turnoData) throw new Error('Abre um turno primeiro.');
   await garantirResumoPedidosCarregado();
   talaoA4EcraInteiro(recolherSeccoesTurno());
+}
+// ── FICHA EM BRANCO (preencher à mão, fora do sistema) ────────────────
+// As mesmas secções do «📝 Preencher turno», pela mesma ordem — depois
+// passa-se para o sistema secção a secção. Folha A4 (imprimir / PDF) ou Excel.
+const FICHA_CSS = `
+  .a4doc .fx-cab { display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px 14px; margin: 4px 0 6px; font-size: 10pt; }
+  .a4doc .fx-cab div { border-bottom: 0.75pt solid #000; padding: 2px 0; }
+  .a4doc .fx-l td { height: 7.5mm; }
+  .a4doc .fx-chk { display:inline-block; width: 3.2mm; height: 3.2mm; border: 0.75pt solid #000; vertical-align: -0.4mm; margin-right: 3px; }
+  .a4doc .fx-pess { display:grid; grid-template-columns: repeat(3, 1fr); gap: 3px 10px; font-size: 9.5pt; }
+  .a4doc .fx-ref { columns: 3; column-gap: 10px; font-size: 8pt; }
+  .a4doc .fx-ref div { break-inside: avoid; border-bottom: 0.25pt dotted #999; display:flex; justify-content:space-between; gap: 6px; }
+  .a4doc .fx-nota { font-size: 8pt; color: #444; margin: -2px 0 4px; }
+  .a4doc .fx-quebra { break-before: page; page-break-before: always; }
+  .a4doc .fx-obs div { height: 8mm; border-bottom: 0.5pt solid #999; }
+`;
+async function dadosFichaTurno() {
+  const t = S.turnoData;
+  const [prods, pessoas] = await Promise.all([
+    api('GET', '/produtos?todos=0').catch(() => posCacheRead('stockos.cache.produtosPos') || []),
+    api('GET', '/equipa/pessoas').catch(() => []),
+    carregarFinoCfg().catch(() => null)
+  ]);
+  const lista = (Array.isArray(prods) ? prods : []).filter((p) => p.ativo !== false);
+  const fbRow = ((t && t.stock) || []).find((x) => isFinoBarrilNome(x.produto_nome));
+  return {
+    loja: lojaAtivaNome() || 'StockOS',
+    data: t ? String(S.date || t.data).slice(0, 10) : '',
+    turno: t ? turnoLabel(t.nome).replace(/^[^\p{L}]+/u, '') : '',
+    pessoas: (Array.isArray(pessoas) ? pessoas : []).map((p) => p.nome),
+    venda: lista.filter((p) => p.categoria === 'menu' || (p.categoria === 'bebida' && !isFinoBarrilNome(p.nome)) || p.venda_avulso)
+      .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt')),
+    encFino: fbRow && fbRow.encontrado != null && fbRow.encontrado !== '' ? parseFloat(fbRow.encontrado) : null,
+    cfg: finoCfg()
+  };
+}
+function fichaManualHtml(d) {
+  const e = escapeHtml;
+  const vazias = (n, cols) => Array.from({ length: n }, (_, i) => `<tr class="fx-l"><td style="width:7mm;text-align:center;color:#666">${i + 1}</td>${cols.map(() => '<td></td>').join('')}</tr>`).join('');
+  const tab = (cab, n, larg) => `<table><thead><tr><th style="width:7mm">Nº</th>${cab.map((c, i) => `<th${larg && larg[i] ? ` style="width:${larg[i]}"` : ''}>${c}</th>`).join('')}</tr></thead><tbody>${vazias(n, cab)}</tbody></table>`;
+  const chk = (t) => `<span class="fx-chk"></span>${t}`;
+  const c = d.cfg;
+  return `<div class="a4doc">
+    <h1>${e(d.loja)} — Ficha do turno</h1>
+    <div class="a4-sub">Preencher à mão e depois passar para o sistema em «📝 Preencher turno» (mesma ordem).</div>
+    <div class="fx-cab"><div>Data: <b>${d.data ? xlDataPt(d.data) : ''}</b></div><div>Turno: <b>${e(d.turno)}</b></div><div>Responsável:</div></div>
+
+    <h2>1. Quem trabalhou</h2>
+    <div class="fx-pess">${d.pessoas.map((n) => `<div>${chk(e(n))}</div>`).join('') || '<div>(escrever os nomes)</div>'}<div>${chk('Outro: ____________')}</div></div>
+
+    <h2>2. Pedidos do balcão</h2>
+    <div class="fx-nota">Um pedido por linha. Pagamento: D = Dinheiro · T = TPA · Tr = Transferência.</div>
+    ${tab(['Produtos e quantidades (ex.: 2 Fanta, 1 Sopa)', 'Pagamento', 'Promotor'], 22, ['', '22mm', '30mm'])}
+
+    <h2 class="fx-quebra">3. Fino Barril</h2>
+    <div class="fx-nota">Vasilhame ${fmtNum(c.tara)} kg · barril selado ${fmtNum(c.cheio)} kg · barril do meio ${FINO_KG_BARRIL_MEIO} kg · copo ${fmtNum(c.kg_copo)} kg.</div>
+    <table class="a4-kv" style="width:100%">
+      <tr class="fx-l"><td style="width:55%">Peso do barril encontrado (kg)</td><td>${d.encFino != null ? `<b>${fmtNum(d.encFino)}</b> (do turno anterior)` : ''}</td></tr>
+      <tr class="fx-l"><td>⚖️ Peso do barril deixado — pesar no fim (kg)</td><td></td></tr>
+      <tr class="fx-l"><td>🗑️ Fino desperdiçado (kg)</td><td></td></tr>
+      <tr class="fx-l"><td>Barris selados contados (novos, por usar)</td><td></td></tr>
+    </table>
+    <h3>Trocas de barril</h3>
+    ${tab(['Barril que SAI', 'Motivo (se saiu sem acabar)', 'Peso que sai (kg)', 'Barril que ENTRA', 'Peso que entra (kg)'], 4,
+      ['30mm', '', '22mm', '30mm', '22mm']).replace(/<td><\/td><td><\/td><td><\/td><td><\/td><td><\/td>/g,
+      `<td style="font-size:8pt">${chk('acabou')}<br>${chk('sem acabar')}</td><td></td><td></td><td style="font-size:8pt">${chk('novo')}<br>${chk('usado')}</td><td></td>`)}
+
+    <h2>4. Entradas e saídas de produtos</h2>
+    <div class="fx-nota">Tipo: A = Entrada do armazém · C = Compra (pago da caixa) · P = Saída / perda.</div>
+    ${tab(['Produto', 'Tipo', 'Quantidade', 'Preço pago (Kz)', 'Nota'], 10, ['', '14mm', '22mm', '26mm', '40mm'])}
+
+    <h2>5. Entradas e saídas de dinheiro</h2>
+    ${tab(['Saída / Entrada', 'Descrição', 'Valor (Kz)'], 8, ['28mm', '', '30mm'])}
+
+    <h2>6. Caixa (contado no fecho)</h2>
+    <table class="a4-kv" style="width:100%">
+      <tr class="fx-l"><td style="width:55%">TPA (Kz) — guardar o recibo de fecho</td><td></td></tr>
+      <tr class="fx-l"><td>Transferência (Kz)</td><td></td></tr>
+      <tr class="fx-l"><td>Dinheiro na gaveta (Kz)</td><td></td></tr>
+    </table>
+
+    <h2>7. Observações</h2>
+    <div class="fx-obs"><div></div><div></div><div></div><div></div></div>
+
+    <div class="a4-ass"><div>Responsável do turno</div><div>Quem passou para o sistema · data</div></div>
+
+    <h2 class="fx-quebra">Lista de preços (referência)</h2>
+    <div class="fx-ref">${d.venda.map((p) => `<div><span>${e(p.nome)}</span><span>${parseFloat(p.preco) > 0 ? tlMil(fmtNum(p.preco)) : ''}</span></div>`).join('')}</div>
+  </div>`;
+}
+/** Ficha em Excel: as mesmas secções, com linhas vazias para preencher. */
+function fichaManualXlsx(d) {
+  const H = XL_H, sub = (t) => [{ v: t, b: true, sz: 12, cor: '1F4E79' }];
+  const vaz = (n, cols) => Array.from({ length: n }, (_, i) => [i + 1, ...Array(cols).fill('')]);
+  const linhas = [
+    [xlTitulo(`${d.loja} — Ficha do turno`)],
+    ['Data', d.data ? xlDataPt(d.data) : '', 'Turno', d.turno, 'Responsável', ''], [],
+    sub('1. Quem trabalhou (marcar com X)'), [H('Nome'), H('Trabalhou')], ...d.pessoas.map((n) => [n, '']), [],
+    sub('2. Pedidos do balcão (D = Dinheiro, T = TPA, Tr = Transferência)'), [H('Nº'), H('Produtos e quantidades'), H('Pagamento'), H('Promotor')], ...vaz(30, 3), [],
+    sub('3. Fino Barril'), ['Peso do barril encontrado (kg)', d.encFino != null ? d.encFino : ''], ['Peso do barril deixado (kg)', ''], ['Fino desperdiçado (kg)', ''], ['Barris selados contados', ''], [],
+    [H('Nº'), H('Barril que SAI (acabou / sem acabar)'), H('Motivo'), H('Peso que sai (kg)'), H('Barril que ENTRA (novo / usado)'), H('Peso que entra (kg)')], ...vaz(4, 5), [],
+    sub('4. Entradas e saídas de produtos (A = armazém, C = compra, P = perda)'), [H('Nº'), H('Produto'), H('Tipo'), H('Quantidade'), H('Preço pago (Kz)'), H('Nota')], ...vaz(12, 5), [],
+    sub('5. Entradas e saídas de dinheiro'), [H('Nº'), H('Saída / Entrada'), H('Descrição'), H('Valor (Kz)')], ...vaz(8, 3), [],
+    sub('6. Caixa'), ['TPA (Kz)', ''], ['Transferência (Kz)', ''], ['Dinheiro (Kz)', ''], [],
+    sub('7. Observações'), [''], [''], ['']
+  ];
+  const precos = [[xlTitulo('Lista de preços')], [], [H('Produto'), H('Preço (Kz)')], ...d.venda.map((p) => [p.nome, parseFloat(p.preco) || ''])];
+  return criarXlsx([{ nome: 'Ficha do turno', linhas }, { nome: 'Lista de preços', linhas: precos }]);
+}
+/** Botão «🗒️ Ficha em branco»: ver em ecrã inteiro, imprimir (ou PDF) ou Excel. */
+async function abrirFichaManual() {
+  if (!S.turnoData) throw new Error('Abre um turno primeiro.');
+  const d = await dadosFichaTurno();
+  document.getElementById('talao-a4-ecra')?.remove();
+  const ov = document.createElement('div');
+  ov.id = 'talao-a4-ecra';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:10050;background:#fff;overflow:auto;-webkit-overflow-scrolling:touch';
+  ov.innerHTML = `
+    <style>${(TALAO_A4_CSS + FICHA_CSS).replace(/\.a4doc/g, '#talao-a4-ecra .a4doc')}
+      #talao-a4-ecra .a4doc { max-width: 210mm; margin: 0 auto; padding: 12px 12px 40px; box-sizing: border-box; }</style>
+    <div style="position:sticky;top:0;z-index:1;display:flex;gap:8px;justify-content:flex-end;align-items:center;flex-wrap:wrap;padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top));background:#1e293b">
+      <span style="flex:1;color:#e2e8f0;font-weight:600;font-size:14px">🗒️ Ficha em branco</span>
+      <button type="button" class="btn btn-primary btn-sm" data-acao="imprimir" title="Imprimir — ou escolher «Guardar como PDF»">🖨️ Imprimir / PDF</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-acao="excel">📥 Excel</button>
+      <button type="button" class="btn btn-ghost btn-sm" data-acao="fechar">✕ Fechar</button>
+    </div>
+    ${fichaManualHtml(d)}`;
+  document.body.appendChild(ov);
+  ov.querySelector('[data-acao="fechar"]').onclick = () => ov.remove();
+  ov.querySelector('[data-acao="excel"]').onclick = () => descarregarBlob(fichaManualXlsx(d), nomeFicheiroXlsx(['Ficha', d.loja, d.data, d.turno]));
+  ov.querySelector('[data-acao="imprimir"]').onclick = () => {
+    const fr = document.createElement('iframe');
+    fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+    document.body.appendChild(fr);
+    const doc = fr.contentDocument;
+    doc.open();
+    doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>Ficha do turno ${escapeHtml(d.data ? xlDataPt(d.data) : '')}</title><style>
+      @page { size: A4; margin: 10mm; } html, body { margin: 0; background: #fff; } ${TALAO_A4_CSS}${FICHA_CSS}
+    </style></head><body>${fichaManualHtml(d)}</body></html>`);
+    doc.close();
+    setTimeout(() => { try { fr.contentWindow.focus(); fr.contentWindow.print(); } catch (_) { window.print(); } setTimeout(() => fr.remove(), 60000); }, 250);
+  };
 }
 /** Folha A4 em ecrã inteiro (fundo branco, deslizar para ler). */
 function talaoA4EcraInteiro(sec) {
@@ -11508,6 +11650,7 @@ function garantirBotoesEcraInteiro() {
     w.innerHTML = '<button type="button" class="btn btn-ghost btn-sm" title="Exportar o turno para Excel: Validação do stock, Produtos vendidos, Caixa, Movimentos do turno e Observações" onclick="runAction(event, exportarTurnoExcel)" style="margin-right:6px">📥 Excel</button>'
       + '<button type="button" class="btn btn-ghost btn-sm" title="Imprimir talão: Validação do stock, Produtos vendidos, Caixa, Movimentos do turno e Observações" onclick="runAction(event, abrirTalaoTurno)" style="margin-right:6px">🖨️ Talão</button>'
       + '<button type="button" class="btn btn-ghost btn-sm" title="Relatório do turno numa folha A4 (impressora normal), em ecrã inteiro" onclick="runAction(event, abrirFolhaA4Turno)" style="margin-right:6px">📄 Folha A4</button>'
+      + '<button type="button" class="btn btn-ghost btn-sm" title="Ficha em branco para preencher à mão (imprimir, PDF ou Excel)" onclick="runAction(event, abrirFichaManual)" style="margin-right:6px">🗒️ Ficha em branco</button>'
       + '<button type="button" class="btn btn-ghost btn-sm" title="Mostrar o conteúdo desta aba em ecrã inteiro" onclick="alternarTurnoEcraInteiro(true)">⛶ Ecrã inteiro</button>';
     p.insertBefore(w, p.firstChild);
   });
@@ -12407,6 +12550,7 @@ function ptRender() {
     <div style="position:sticky;top:0;z-index:2;background:#1e293b;border-bottom:1px solid #334155;padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top))">
       <div style="display:flex;align-items:center;gap:8px">
         <strong style="color:#f1f5f9;font-size:15px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📝 Preencher turno${PT.nome ? ` · ${turnoLabel(PT.nome)} ${xlDataPt(PT.data)}` : ''}</strong>
+        <button type="button" class="btn btn-ghost btn-sm" data-pt-acao="ficha" title="Ficha em branco para preencher à mão">🗒️ Ficha</button>
         <button type="button" class="btn btn-ghost btn-sm" data-pt-acao="modo">${pagina ? '🪜 Passo a passo' : '📄 Tudo numa página'}</button>
         <button type="button" class="btn btn-ghost btn-sm" data-pt-acao="sair">✕</button>
       </div>
@@ -12494,6 +12638,7 @@ function ptOnAcao(b, ev) {
     if (tinha) { if (S.page === 'turno') loadTurno().catch(() => {}); else if (S.page === 'dia') loadDia().catch(() => {}); }
     return;
   }
+  if (a === 'ficha') { runAction(ev, abrirFichaManual); return; }
   if (a === 'modo') { PT.modo = PT.modo === 'pagina' ? 'passos' : 'pagina'; try { localStorage.setItem(PT_MODO_KEY, PT.modo); } catch (_) {} }
   else if (a === 'ir') PT.passo = Math.max(0, Math.min(PT_PASSOS.length - 1, i));
   else if (a === 'voltar') PT.passo = Math.max(0, PT.passo - 1);

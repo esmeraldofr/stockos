@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-11-30-preencher-so-aberto">
+<html lang="pt" data-stockos-ui="2026-11-30-preencher-pagina">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -12190,7 +12190,6 @@ async function reabrirTurno(ev, id) {
 // data e turno). Grava pelas MESMAS rotas das abas (pedidos, entradas,
 // caixa…), cada registo com client_ref fixo — repetir não duplica.
 const PT_DRAFT_KEY = 'stockos.preencherTurno';
-const PT_MODO_KEY = 'stockos.preencherTurnoModo';
 const PT_PASSOS = [
   { k: 'turno', t: 'Turno' }, { k: 'equipa', t: 'Quem trabalhou' }, { k: 'pedidos', t: 'Pedidos' },
   { k: 'fino', t: 'Fino Barril' }, { k: 'stock', t: 'Produtos' }, { k: 'dinheiro', t: 'Dinheiro' }, { k: 'caixa', t: 'Caixa' },
@@ -12216,7 +12215,7 @@ async function abrirPreencherTurno(opts) {
   opts = opts || {};
   PT = {
     data: String(opts.data || S.date || luandaTodayStr()).slice(0, 10), nome: opts.nome || '',
-    passo: opts.nome ? 1 : 0, fixo: !!opts.nome, modo: (() => { try { return localStorage.getItem(PT_MODO_KEY) === 'pagina' ? 'pagina' : 'passos'; } catch (_) { return 'passos'; } })(),
+    passo: opts.nome ? 1 : 0, fixo: !!opts.nome,
     produtos: [], pessoas: [], promotores: [], turno: null, existentes: null,
     equipa: [], pedidos: [], trocas: [], stockMovs: [], dinheiroMovs: [], caixa: { tpa: '', transf: '', din: '' }, notas: '', notasAdmin: '',
     done: {}, mexeu: {}, tpaFoto: null, aGravar: false, msg: '', ok: false, turnoFull: null, finoDeixado: '', finoDesp: ''
@@ -12586,29 +12585,23 @@ function ptRender() {
   const ov = document.getElementById('pt-overlay');
   if (!ov || !PT) return;
   const secs = { turno: ptSecTurno, equipa: ptSecEquipa, pedidos: ptSecPedidos, fino: ptSecFino, stock: ptSecStock, dinheiro: ptSecDinheiro, caixa: ptSecCaixa, obs: ptSecObs, rever: ptResumo };
-  const pagina = PT.modo === 'pagina';
-  const passo = PT_PASSOS[PT.passo];
-  const bloco = (p, i) => `<div class="card" style="margin-bottom:12px"><div class="card-title">${i + 1}. ${p.t}</div>${secs[p.k]()}</div>`;
+  const bloco = (p, i) => `<div class="card" style="margin-bottom:12px"${p.k === 'rever' ? ' id="pt-gravar"' : ''}><div class="card-title">${i + 1}. ${p.t}</div>${secs[p.k]()}</div>`;
   const scrollY = ov.scrollTop;
+  // Tudo numa página (sem passo a passo).
   ov.innerHTML = `
     <div style="position:sticky;top:0;z-index:2;background:#1e293b;border-bottom:1px solid #334155;padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top))">
       <div style="display:flex;align-items:center;gap:8px">
         <strong style="color:#f1f5f9;font-size:15px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📝 Preencher turno${PT.nome ? ` · ${turnoLabel(PT.nome)} ${xlDataPt(PT.data)}` : ''}</strong>
         <button type="button" class="btn btn-ghost btn-sm" data-pt-acao="ficha" title="Ficha em branco para preencher à mão">🗒️ Ficha</button>
-        <button type="button" class="btn btn-ghost btn-sm" data-pt-acao="modo">${pagina ? '🪜 Passo a passo' : '📄 Tudo numa página'}</button>
         <button type="button" class="btn btn-ghost btn-sm" data-pt-acao="sair">✕</button>
       </div>
-      ${pagina ? '' : `<div style="display:flex;gap:4px;overflow-x:auto;margin-top:8px;padding-bottom:2px">${PT_PASSOS.map((p, i) => `
-        <button type="button" data-pt-acao="ir" data-i="${i}" style="flex-shrink:0;border:0;border-radius:999px;padding:5px 10px;font-size:12px;cursor:pointer;background:${i === PT.passo ? '#3b82f6' : '#0f172a'};color:${i === PT.passo ? '#fff' : '#94a3b8'}">${i + 1}. ${p.t}</button>`).join('')}</div>`}
     </div>
-    <div style="max-width:760px;margin:0 auto;padding:12px 12px 120px">
-      ${pagina ? PT_PASSOS.map(bloco).join('') : bloco(passo, PT.passo)}
-    </div>
-    ${pagina ? '' : `<div style="position:fixed;left:0;right:0;bottom:0;z-index:2;display:flex;gap:8px;padding:10px 12px;padding-bottom:max(10px,env(safe-area-inset-bottom));background:#1e293b;border-top:1px solid #334155">
-      <button type="button" class="btn btn-ghost" style="flex:1" data-pt-acao="voltar"${PT.passo === 0 ? ' disabled' : ''}>‹ Voltar</button>
-      ${PT.passo < PT_PASSOS.length - 1 ? `<button type="button" class="btn btn-primary" style="flex:2" data-pt-acao="seguinte"${PT.passo === 0 && !PT.nome ? ' disabled' : ''}>Seguinte ›</button>` : ''}
-    </div>`}`;
-  if (pagina) ov.scrollTop = scrollY;
+    <div style="max-width:760px;margin:0 auto;padding:12px 12px 60px">
+      ${PT_PASSOS.map(bloco).join('')}
+    </div>`;
+  ov.scrollTop = scrollY;
+  // Depois de gravar (ou de um erro), mostra a mensagem no fim.
+  if (PT.irGravar) { PT.irGravar = false; document.getElementById('pt-gravar')?.scrollIntoView({ block: 'end' }); }
 }
 
 async function ptOnInput(e) {
@@ -12683,8 +12676,7 @@ function ptOnAcao(b, ev) {
     return;
   }
   if (a === 'ficha') { runAction(ev, abrirFichaManual); return; }
-  if (a === 'modo') { PT.modo = PT.modo === 'pagina' ? 'passos' : 'pagina'; try { localStorage.setItem(PT_MODO_KEY, PT.modo); } catch (_) {} }
-  else if (a === 'ir') PT.passo = Math.max(0, Math.min(PT_PASSOS.length - 1, i));
+  if (a === 'ir') PT.passo = Math.max(0, Math.min(PT_PASSOS.length - 1, i));
   else if (a === 'voltar') PT.passo = Math.max(0, PT.passo - 1);
   else if (a === 'seguinte') PT.passo = Math.min(PT_PASSOS.length - 1, PT.passo + 1);
   else if (a === 'ped-add') PT.pedidos.push({ ref: ref(), linhas: [{ produto_id: '', qtd: '' }], pag: 'dinheiro', promotor_id: '' });
@@ -12752,7 +12744,7 @@ function ptValidar() {
 async function ptGravar() {
   if (!PT || PT.aGravar) return;
   const erros = ptValidar();
-  if (erros.length) { PT.ok = false; PT.msg = erros.join('\n'); PT.passo = PT_PASSOS.length - 1; ptRender(); return; }
+  if (erros.length) { PT.ok = false; PT.msg = erros.join('\n'); PT.irGravar = true; ptRender(); return; }
   PT.aGravar = true; PT.ok = false; PT.msg = ''; ptRender();
   const passo = (t) => { PT.msg = t; ptRender(); };
   try {
@@ -12840,6 +12832,7 @@ async function ptGravar() {
     ptGuardarRascunho();
   } finally {
     PT.aGravar = false;
+    PT.irGravar = true;
     ptRender();
   }
 }

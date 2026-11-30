@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-11-30-preencher-sem-ficha">
+<html lang="pt" data-stockos-ui="2026-11-30-preencher-so-botao">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -12557,27 +12557,12 @@ function ptSecObs() {
     ${isAdmin ? `<label style="${PT_LBL};margin-top:10px">🛡️ Observações do admin</label>
     <textarea data-pt="notasAdmin" rows="3" style="${PT_IN};resize:vertical;border-color:#7c3aed">${escapeHtml(PT.notasAdmin || '')}</textarea>` : ''}`;
 }
+/** Fim da página: mensagem e o botão «💾 Gravar tudo» (sem resumo). */
 function ptResumo() {
-  const pend = (arr) => arr.filter((x) => !PT.done[x.ref]).length;
-  const linhas = [
-    ['Turno', PT.nome ? `${turnoLabel(PT.nome)} · ${xlDataPt(PT.data)}${PT.turno ? '' : ' (novo)'}` : '— falta escolher —'],
-    ['Quem trabalhou', PT.equipa.length ? PT.pessoas.filter((p) => PT.equipa.includes(String(p.id))).map((p) => p.nome).join(', ') : '— ninguém —'],
-    ['Pedidos novos', `${pend(PT.pedidos)} (≈ ${fmt(PT.pedidos.filter((p) => !PT.done[p.ref]).reduce((a, p) => a + ptTotalPedido(p), 0))})`],
-    ['Trocas de barril', String(pend(PT.trocas))],
-    ['Fino Barril', `deixado ${PT.finoDeixado !== '' ? fmtNum(ptNum(PT.finoDeixado)) + ' kg' : '—'} · desperdiçado ${fmtNum(ptNum(PT.finoDesp) || 0)} kg`],
-    ['Movimentos de produtos', String(pend(PT.stockMovs))],
-    ['Movimentos de dinheiro', String(pend(PT.dinheiroMovs))],
-    ['Caixa', `TPA ${fmt(ptNum(PT.caixa.tpa) || 0)} · Transf. ${fmt(ptNum(PT.caixa.transf) || 0)} · Dinheiro ${fmt(ptNum(PT.caixa.din) || 0)}`],
-    ['Observações', (PT.notas || '').trim() ? 'sim' : '—']
-  ];
-  return `<div style="border:1px solid #334155;border-radius:10px;overflow:hidden">${linhas.map(([a, b]) => `
-      <div style="display:grid;grid-template-columns:150px 1fr;gap:8px;padding:8px 10px;border-bottom:1px solid #1e293b;font-size:14px"><span style="color:#94a3b8">${a}</span><span style="color:#f1f5f9">${escapeHtml(b)}</span></div>`).join('')}</div>
-    <div style="margin-top:12px;border:1px solid #334155;border-radius:10px;padding:10px">
-      <div style="font-weight:700;color:#cbd5e1;margin-bottom:6px">📊 Resumo dos pedidos</div>${ptResumoPedidosHtml()}</div>
-    ${PT.msg ? `<div class="alert ${PT.ok ? 'alert-success' : 'alert-error'}" style="margin-top:10px;white-space:pre-wrap">${escapeHtml(PT.msg)}</div>` : ''}
-    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
-      <button type="button" class="btn btn-success" style="flex:1;padding:12px;font-weight:700" data-pt-acao="gravar"${PT.aGravar || !PT.nome || (PT.turno && PT.turno.estado !== 'aberto') ? ' disabled' : ''}>${PT.aGravar ? 'A gravar…' : '💾 Gravar tudo'}</button>
-      ${PT.ok && PT.turno ? `<button type="button" class="btn btn-primary" style="flex:1;padding:12px" data-pt-acao="ver-turno">Abrir o turno (ver / fechar)</button>` : ''}
+  return `${PT.msg ? `<div class="alert ${PT.ok ? 'alert-success' : 'alert-error'}" style="margin-bottom:10px;white-space:pre-wrap">${escapeHtml(PT.msg)}</div>` : ''}
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="button" class="btn btn-success" style="flex:1;padding:14px;font-weight:700;font-size:15px" data-pt-acao="gravar"${PT.aGravar || !PT.nome || (PT.turno && PT.turno.estado !== 'aberto') ? ' disabled' : ''}>${PT.aGravar ? 'A gravar…' : '💾 Gravar tudo'}</button>
+      ${PT.ok && PT.turno ? `<button type="button" class="btn btn-primary" style="flex:1;padding:14px" data-pt-acao="ver-turno">Abrir o turno (ver / fechar)</button>` : ''}
     </div>`;
 }
 
@@ -12585,7 +12570,9 @@ function ptRender() {
   const ov = document.getElementById('pt-overlay');
   if (!ov || !PT) return;
   const secs = { turno: ptSecTurno, equipa: ptSecEquipa, pedidos: ptSecPedidos, fino: ptSecFino, stock: ptSecStock, dinheiro: ptSecDinheiro, caixa: ptSecCaixa, obs: ptSecObs, rever: ptResumo };
-  const bloco = (p, i) => `<div class="card" style="margin-bottom:12px"${p.k === 'rever' ? ' id="pt-gravar"' : ''}><div class="card-title">${i + 1}. ${p.t}</div>${secs[p.k]()}</div>`;
+  const bloco = (p, i) => (p.k === 'rever'
+    ? `<div id="pt-gravar" style="margin:4px 0 12px">${secs[p.k]()}</div>`
+    : `<div class="card" style="margin-bottom:12px"><div class="card-title">${i + 1}. ${p.t}</div>${secs[p.k]()}</div>`);
   const scrollY = ov.scrollTop;
   // Tudo numa página (sem passo a passo).
   ov.innerHTML = `

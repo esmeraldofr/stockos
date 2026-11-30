@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-11-30-fino-pesos">
+<html lang="pt" data-stockos-ui="2026-11-30-preencher-no-turno">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -2333,7 +2333,6 @@ function renderDiaCards(turnos, provisorio, diaSemCache) {
     show('dia-content', `
       ${avisoOffline}
       <div id="dia-avisos-slot"></div>
-      <button type="button" class="btn btn-primary btn-full" style="margin-bottom:12px;padding:12px;font-weight:700" onclick="runAction(event, () => abrirPreencherTurno({ data: S.date }))">📝 Preencher turno completo <span style="font-weight:400;opacity:.85">— tudo de uma vez</span></button>
       <div class="turno-cards">${cards}</div>
       ${pendentesLoading}
     `);
@@ -3748,7 +3747,7 @@ async function loadTurno() {
       ? `<button type="button" class="btn btn-ghost btn-sm" style="margin-left:8px" onclick="reabrirTurno(event, '${turno.id}')">Reabrir</button>`
       : '';
     const preencherBtn = isAberto || isAdminUser
-      ? `<button type="button" class="btn btn-primary btn-sm" style="margin-right:6px" title="Preencher tudo de uma vez" onclick="runAction(event, () => abrirPreencherTurno({ data: S.date, nome: '${turno.nome}' }))">📝 Preencher</button>`
+      ? `<button type="button" class="btn btn-primary btn-sm" style="margin-right:6px" title="Preencher tudo deste turno de uma vez" onclick="runAction(event, () => abrirPreencherTurno({ data: S.date, nome: '${turno.nome}' }))">📝 Preencher turno</button>`
       : '';
     show('turno-header-actions', isAberto
       ? `${preencherBtn}<button type="button" class="btn btn-danger btn-sm" onclick="fecharTurno(event, '${turno.id}')">Fechar</button>`
@@ -12046,7 +12045,7 @@ async function abrirPreencherTurno(opts) {
   opts = opts || {};
   PT = {
     data: String(opts.data || S.date || luandaTodayStr()).slice(0, 10), nome: opts.nome || '',
-    passo: opts.nome ? 1 : 0, modo: (() => { try { return localStorage.getItem(PT_MODO_KEY) === 'pagina' ? 'pagina' : 'passos'; } catch (_) { return 'passos'; } })(),
+    passo: opts.nome ? 1 : 0, fixo: !!opts.nome, modo: (() => { try { return localStorage.getItem(PT_MODO_KEY) === 'pagina' ? 'pagina' : 'passos'; } catch (_) { return 'passos'; } })(),
     produtos: [], pessoas: [], promotores: [], turno: null, existentes: null,
     equipa: [], pedidos: [], trocas: [], stockMovs: [], dinheiroMovs: [], caixa: { tpa: '', transf: '', din: '' }, notas: '', notasAdmin: '',
     done: {}, mexeu: {}, tpaFoto: null, aGravar: false, msg: '', ok: false, turnoFull: null, finoDeixado: '', finoDesp: ''
@@ -12211,8 +12210,8 @@ function ptSecTurno() {
       </div>`;
   return `
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-      <div><label style="${PT_LBL}">Data</label><input type="date" data-pt="data" value="${escapeHtml(PT.data)}" max="${luandaTodayStr()}" style="${PT_IN}"></div>
-      <div><label style="${PT_LBL}">Turno</label><select data-pt="nome" style="${PT_IN}">
+      <div><label style="${PT_LBL}">Data</label><input type="date" data-pt="data" value="${escapeHtml(PT.data)}" max="${luandaTodayStr()}" style="${PT_IN}"${PT.fixo ? ' disabled' : ''}></div>
+      <div><label style="${PT_LBL}">Turno</label><select data-pt="nome" style="${PT_IN}"${PT.fixo ? ' disabled' : ''}>
         <option value="">— escolher —</option>
         ${['manha', 'tarde', 'noite'].map((n) => `<option value="${n}"${PT.nome === n ? ' selected' : ''}>${turnoLabel(n)}</option>`).join('')}
       </select></div>

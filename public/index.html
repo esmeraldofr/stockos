@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-11-30-ficha-livre">
+<html lang="pt" data-stockos-ui="2026-11-30-ficha-1-folha">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -11273,19 +11273,24 @@ async function abrirFolhaA4Turno() {
 // As mesmas secções do «📝 Preencher turno», pela mesma ordem — depois
 // passa-se para o sistema secção a secção. Folha A4 (imprimir / PDF) ou Excel.
 const FICHA_CSS = `
-  .a4doc.fx { font-size: 7.5pt; line-height: 1.2; }
-  .a4doc.fx h1 { font-size: 12pt; }
-  .a4doc.fx .a4-sub, .a4doc.fx .fx-nota { font-size: 7pt; }
-  .a4doc.fx h2 { font-size: 9pt; margin: 8px 0 3px; }
-  .a4doc.fx h3 { font-size: 8pt; margin: 5px 0 2px; }
-  .a4doc.fx th { font-size: 6.5pt; padding: 1px 3px; }
-  .a4doc.fx td { padding: 1px 3px; font-size: 7.5pt; }
-  .a4doc.fx .fx-cab { font-size: 8.5pt; }
-  .a4doc.fx .fx-pess { font-size: 8pt; }
-  .a4doc.fx .fx-ref { font-size: 7pt; }
-  .a4doc.fx .a4-ass { margin-top: 22px; }
-  .a4doc.fx .a4-ass div { font-size: 7.5pt; }
-  .a4doc.fx tr.fx-p td { height: 5mm; }
+  .a4doc.fx { font-size: 6.5pt; line-height: 1.15; }
+  .a4doc.fx h1 { font-size: 10.5pt; margin: 0; }
+  .a4doc.fx .a4-sub, .a4doc.fx .fx-nota { font-size: 6pt; margin: 0 0 2px; }
+  .a4doc.fx h2 { font-size: 8pt; margin: 5px 0 2px; padding-bottom: 1px; border-bottom-width: 1pt; }
+  .a4doc.fx h3 { font-size: 7pt; margin: 3px 0 1px; }
+  .a4doc.fx th { font-size: 5.8pt; padding: 0.5px 2px; }
+  .a4doc.fx td { padding: 0 2px; font-size: 6.5pt; }
+  .a4doc.fx table { margin: 0 0 3px; }
+  .a4doc.fx .fx-cab { font-size: 7.5pt; margin: 2px 0 3px; }
+  .a4doc.fx .fx-pess { font-size: 6.5pt; }
+  .a4doc.fx .a4-ass { margin-top: 14px; }
+  .a4doc.fx .a4-ass div { font-size: 6.5pt; }
+  .a4doc.fx tr.fx-p td, .a4doc.fx tr.fx-l td { height: 3.6mm; line-height: 1.05; }
+  .a4doc.fx tr.fx-cat td { line-height: 1.05; }
+  .a4doc.fx .fx-livre div { height: 4.2mm; }
+  .a4doc.fx .fx-obs div { height: 5mm; }
+  .a4doc.fx .fx-2col { display: flex; gap: 6px; align-items: flex-start; }
+  .a4doc.fx .fx-2col > div { flex: 1; min-width: 0; }
   .a4doc.fx tr.fx-cat td { background: #D9D9D9; font-weight: bold; height: auto; }
   .a4doc .fx-cab { display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px 14px; margin: 4px 0 6px; font-size: 10pt; }
   .a4doc .fx-cab div { border-bottom: 0.75pt solid #000; padding: 2px 0; }
@@ -11323,7 +11328,7 @@ async function dadosFichaTurno() {
       const ja = new Set(this.folha.map((p) => String(p.nome).trim().toLowerCase()));
       const extra = this.venda.filter((p) => !ja.has(String(p.nome).trim().toLowerCase()))
         .map((p) => ({ nome: p.nome, categoria: p.categoria || 'outro', enc: null }));
-      return this.folha.concat(extra).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt'));
+      return this.folha.concat(extra).sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt', { numeric: true }));
     },
     encFino: fbRow && fbRow.encontrado != null && fbRow.encontrado !== '' ? parseFloat(fbRow.encontrado) : null,
     cfg: finoCfg()
@@ -11331,24 +11336,34 @@ async function dadosFichaTurno() {
 }
 function fichaManualHtml(d) {
   const e = escapeHtml;
-  const vazias = (n, cols) => Array.from({ length: n }, (_, i) => `<tr class="fx-l"><td style="width:7mm;text-align:center;color:#666">${i + 1}</td>${cols.map(() => '<td></td>').join('')}</tr>`).join('');
-  const tab = (cab, n, larg) => `<table><thead><tr><th style="width:7mm">Nº</th>${cab.map((c, i) => `<th${larg && larg[i] ? ` style="width:${larg[i]}"` : ''}>${c}</th>`).join('')}</tr></thead><tbody>${vazias(n, cab)}</tbody></table>`;
-  const chk = (t) => `<span class="fx-chk"></span>${t}`;
+  const vazias = (n, cols) => Array.from({ length: n }, (_, i) => `<tr class="fx-l"><td style="width:4mm;text-align:center;color:#666">${i + 1}</td>${cols.map(() => '<td></td>').join('')}</tr>`).join('');
+  const tab = (cab, n, larg) => `<table><thead><tr><th style="width:4mm">Nº</th>${cab.map((c, i) => `<th${larg && larg[i] ? ` style="width:${larg[i]}"` : ''}>${c}</th>`).join('')}</tr></thead><tbody>${vazias(n, cab)}</tbody></table>`;
   const c = d.cfg;
-  // Tabela do Stock (como na aba 📊 Stock) + coluna Venda.
+  // Tabela do Stock em DUAS colunas lado a lado (metade das linhas em cada).
   const cats = { menu: 'Menu', ingredientes: 'Ingredientes', bebida: 'Bebidas' };
   const grupos = {};
   d.folhaCompleta.forEach((p) => { const g = cats[p.categoria] ? p.categoria : 'outro'; (grupos[g] = grupos[g] || []).push(p); });
-  const linhaVazia = '<tr class="fx-p"><td></td><td></td><td></td><td></td><td></td><td></td></tr>';
-  const stockHtml = `<table><thead><tr><th>Produto</th><th style="width:20mm">Encontrado</th><th style="width:18mm">Entrada</th><th style="width:18mm">Saída</th><th style="width:20mm">Deixado</th><th style="width:20mm">Venda</th></tr></thead><tbody>
-      ${['menu', 'ingredientes', 'bebida', 'outro'].filter((g) => grupos[g]).map((g) => `<tr class="fx-cat"><td colspan="6">${cats[g] || 'Outros'}</td></tr>`
-        + grupos[g].map((p) => `<tr class="fx-p"><td>${e(p.nome)}</td><td style="text-align:right;color:#444">${p.enc != null ? tlMil(fmtNum(p.enc)) : ''}</td><td></td><td></td><td></td><td></td></tr>`).join('')).join('')}
-      <tr class="fx-cat"><td colspan="6">Produtos novos (escrever o nome)</td></tr>
-      ${linhaVazia.repeat(4)}
-    </tbody></table>`;
+  const linhasStock = [];
+  const catDe = [];
+  const catRow = (t) => `<tr class="fx-cat"><td colspan="6">${t}</td></tr>`;
+  ['menu', 'ingredientes', 'bebida', 'outro'].filter((g) => grupos[g]).forEach((g) => {
+    linhasStock.push(catRow(cats[g] || 'Outros')); catDe.push(null);
+    grupos[g].forEach((p) => catDe.push(cats[g] || 'Outros'));
+    grupos[g].forEach((p) => linhasStock.push(`<tr class="fx-p"><td>${e(p.nome)}</td><td style="text-align:right;color:#444">${p.enc != null ? tlMil(fmtNum(p.enc)) : ''}</td><td></td><td></td><td></td><td></td></tr>`));
+  });
+  linhasStock.push(catRow('Produtos novos')); catDe.push(null);
+  for (let k = 0; k < 4; k++) { linhasStock.push('<tr class="fx-p"><td></td><td></td><td></td><td></td><td></td><td></td></tr>'); catDe.push('Produtos novos'); }
+  let meio = Math.ceil(linhasStock.length / 2);
+  // Categoria nunca fica sozinha no fundo da coluna da esquerda.
+  if (catDe[meio - 1] === null) meio--;
+  const direita = linhasStock.slice(meio);
+  // A coluna da direita a meio de uma categoria repete o nome dela.
+  if (catDe[meio]) direita.unshift(catRow(`${catDe[meio]} (cont.)`));
+  const cabStock = '<thead><tr><th>Produto</th><th style="width:9mm">Enc.</th><th style="width:8mm">Ent.</th><th style="width:8mm">Saí.</th><th style="width:9mm">Deix.</th><th style="width:9mm">Venda</th></tr></thead>';
+  const meiaTabela = (rows) => `<div><table>${cabStock}<tbody>${rows.join('')}</tbody></table></div>`;
+  const kv = (linhas) => `<table class="a4-kv" style="width:100%">${linhas.map(([a, b]) => `<tr class="fx-l"><td style="width:62%">${a}</td><td>${b || ''}</td></tr>`).join('')}</table>`;
   return `<div class="a4doc fx">
     <h1>${e(d.loja)} — Ficha do turno</h1>
-    <div class="a4-sub">Preencher à mão e depois passar para o sistema em «📝 Preencher turno».</div>
     <div class="fx-cab"><div>Data: <b>${d.data ? xlDataPt(d.data) : ''}</b></div><div>Turno: <b>${e(d.turno)}</b></div><div>Responsável:</div></div>
 
     <h2>1. Quem trabalhou</h2>
@@ -11356,36 +11371,28 @@ function fichaManualHtml(d) {
 
     <h2>2. Stock</h2>
     <div class="fx-nota">Encontrado já vem do turno anterior. Venda = Encontrado + Entrada − Saída − Deixado.</div>
-    ${stockHtml}
+    <div class="fx-2col">${meiaTabela(linhasStock.slice(0, meio))}${meiaTabela(direita)}</div>
 
-    <h2>3. Fino Barril</h2>
-    <div class="fx-nota">Vasilhame ${fmtNum(c.tara)} kg · barril selado ${fmtNum(c.cheio)} kg · barril do meio ${FINO_KG_BARRIL_MEIO} kg · copo ${fmtNum(c.kg_copo)} kg.</div>
-    <table class="a4-kv" style="width:100%">
-      <tr class="fx-l"><td style="width:55%">Peso do barril encontrado (kg)</td><td>${d.encFino != null ? `<b>${fmtNum(d.encFino)}</b> (do turno anterior)` : ''}</td></tr>
-      <tr class="fx-l"><td>⚖️ Peso do barril deixado — pesar no fim (kg)</td><td></td></tr>
-      <tr class="fx-l"><td>🗑️ Fino desperdiçado (kg)</td><td></td></tr>
-      <tr class="fx-l"><td>Barris selados contados (novos, por usar)</td><td></td></tr>
-      <tr class="fx-l"><td>Trocas de barril (quantas)</td><td></td></tr>
-    </table>
-    <h3>OBS do Fino Barril</h3>
-    <div class="fx-obs"><div></div><div></div><div></div></div>
+    <div class="fx-2col">
+      <div><h2>3. Fino Barril</h2>
+        <div class="fx-nota">Vasilhame ${fmtNum(c.tara)} kg · selado ${fmtNum(c.cheio)} kg · barril do meio ${FINO_KG_BARRIL_MEIO} kg · copo ${fmtNum(c.kg_copo)} kg</div>
+        ${kv([['Peso do barril encontrado (kg)', d.encFino != null ? `<b>${fmtNum(d.encFino)}</b> (turno anterior)` : ''], ['⚖️ Peso do barril deixado (kg)'], ['🗑️ Fino desperdiçado (kg)'], ['Barris selados contados'], ['Trocas de barril (quantas)']])}</div>
+      <div><h2>6. Caixa (contado no fecho)</h2>
+        <div class="fx-nota">Guardar o recibo de fecho do TPA.</div>
+        ${kv([['TPA (Kz)'], ['Transferência (Kz)'], ['Dinheiro na gaveta (Kz)']])}</div>
+    </div>
 
-    <h2>4. Entradas e saídas de produtos</h2>
-    <div class="fx-nota">Tipo: A = Entrada do armazém · C = Compra (pago da caixa) · P = Saída / perda.</div>
-    ${tab(['Produto', 'Tipo', 'Quantidade', 'Preço pago (Kz)', 'Nota'], 8, ['', '14mm', '22mm', '26mm', '40mm'])}
+    <div class="fx-2col">
+      <div><h2>4. Entradas e saídas de produtos</h2>
+        <div class="fx-nota">Tipo: A = armazém · C = compra (pago da caixa) · P = saída / perda</div>
+        ${tab(['Produto', 'Tipo', 'Qtd', 'Preço (Kz)'], 4, ['', '8mm', '10mm', '15mm'])}</div>
+      <div><h2>5. Entradas e saídas de dinheiro</h2>
+        <div class="fx-nota">S = saída · E = entrada</div>
+        ${tab(['S/E', 'Descrição', 'Valor (Kz)'], 4, ['8mm', '', '16mm'])}</div>
+    </div>
 
-    <h2>5. Entradas e saídas de dinheiro</h2>
-    ${tab(['Saída / Entrada', 'Descrição', 'Valor (Kz)'], 6, ['28mm', '', '30mm'])}
-
-    <h2>6. Caixa (contado no fecho)</h2>
-    <table class="a4-kv" style="width:100%">
-      <tr class="fx-l"><td style="width:55%">TPA (Kz) — guardar o recibo de fecho</td><td></td></tr>
-      <tr class="fx-l"><td>Transferência (Kz)</td><td></td></tr>
-      <tr class="fx-l"><td>Dinheiro na gaveta (Kz)</td><td></td></tr>
-    </table>
-
-    <h2>7. Observações</h2>
-    <div class="fx-obs"><div></div><div></div><div></div><div></div></div>
+    <h2>7. Observações (incluindo o Fino Barril)</h2>
+    <div class="fx-obs"><div></div><div></div></div>
 
     <div class="a4-ass"><div>Responsável do turno</div><div>Quem passou para o sistema · data</div></div>
   </div>`;

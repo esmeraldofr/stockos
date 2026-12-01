@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-12-01-escala-registar">
+<html lang="pt" data-stockos-ui="2026-12-01-botoes-admin">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -11796,11 +11796,13 @@ function garantirBotoesEcraInteiro() {
     if (p.querySelector(':scope > .turno-full-entrar-wrap')) return;
     const w = document.createElement('div');
     w.className = 'turno-full-entrar-wrap';
-    w.innerHTML = '<button type="button" class="btn btn-ghost btn-sm" title="Exportar o turno para Excel: Validação do stock, Produtos vendidos, Caixa, Movimentos do turno e Observações" onclick="runAction(event, exportarTurnoExcel)" style="margin-right:6px">📥 Excel</button>'
+    // Excel, Folha A4, Ficha em branco e Preços: só o admin.
+    const adm = !!(S.user && S.user.role === 'admin');
+    w.innerHTML = (adm ? '<button type="button" class="btn btn-ghost btn-sm" title="Exportar o turno para Excel: Validação do stock, Produtos vendidos, Caixa, Movimentos do turno e Observações" onclick="runAction(event, exportarTurnoExcel)" style="margin-right:6px">📥 Excel</button>' : '')
       + '<button type="button" class="btn btn-ghost btn-sm" title="Imprimir talão: Validação do stock, Produtos vendidos, Caixa, Movimentos do turno e Observações" onclick="runAction(event, abrirTalaoTurno)" style="margin-right:6px">🖨️ Talão</button>'
-      + '<button type="button" class="btn btn-ghost btn-sm" title="Relatório do turno numa folha A4 (impressora normal), em ecrã inteiro" onclick="runAction(event, abrirFolhaA4Turno)" style="margin-right:6px">📄 Folha A4</button>'
-      + '<button type="button" class="btn btn-ghost btn-sm" title="Ficha em branco para preencher à mão (imprimir, PDF ou Excel)" onclick="runAction(event, abrirFichaManual)" style="margin-right:6px">🗒️ Ficha em branco</button>'
-      + (['admin', 'gestor'].includes(S.user && S.user.role) ? '<button type="button" class="btn btn-ghost btn-sm" title="Preços em vigor neste turno — alterar a partir deste turno" onclick="runAction(event, abrirPrecosTurno)" style="margin-right:6px">💲 Preços</button>' : '')
+      + (adm ? '<button type="button" class="btn btn-ghost btn-sm" title="Relatório do turno numa folha A4 (impressora normal), em ecrã inteiro" onclick="runAction(event, abrirFolhaA4Turno)" style="margin-right:6px">📄 Folha A4</button>'
+        + '<button type="button" class="btn btn-ghost btn-sm" title="Ficha em branco para preencher à mão (imprimir, PDF ou Excel)" onclick="runAction(event, abrirFichaManual)" style="margin-right:6px">🗒️ Ficha em branco</button>'
+        + '<button type="button" class="btn btn-ghost btn-sm" title="Preços em vigor neste turno — alterar a partir deste turno" onclick="runAction(event, abrirPrecosTurno)" style="margin-right:6px">💲 Preços</button>' : '')
       + '<button type="button" class="btn btn-ghost btn-sm" title="Mostrar o conteúdo desta aba em ecrã inteiro" onclick="alternarTurnoEcraInteiro(true)">⛶ Ecrã inteiro</button>';
     p.insertBefore(w, p.firstChild);
   });

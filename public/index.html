@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-12-01-ficha-sem-enc">
+<html lang="pt" data-stockos-ui="2026-12-01-aba-junto">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -544,6 +544,11 @@ tr:hover .td-name .stock-prod-nome{color:#f1f5f9}
   .turno-tab{padding:7px 10px;font-size:12px}
 }
 .turno-tab-panel{display:none}.turno-tab-panel.active{display:block}
+/* Aba «Caixa · Entradas · Escala»: os três painéis seguidos, uma só barra de botões. */
+.turno-junto #tab-movimentos,.turno-junto #tab-escala{margin-top:18px;padding-top:14px;border-top:2px dashed #334155}
+.turno-junto #tab-movimentos > .turno-full-entrar-wrap,.turno-junto #tab-escala > .turno-full-entrar-wrap{display:none}
+.turno-junto .turno-full-entrar-wrap button:last-child{display:none}
+.turno-junto{display:flex;flex-direction:column}.turno-junto > #tab-caixa{order:1}.turno-junto > #tab-movimentos{order:2}.turno-junto > #tab-escala{order:3}
 body.turno-full .turno-tab-panel.active{position:fixed;left:0;right:0;bottom:0;top:var(--turno-full-top,0px);z-index:1300;background:#0f172a;overflow:auto;-webkit-overflow-scrolling:touch;padding:52px 12px calc(16px + env(safe-area-inset-bottom,0px));margin:0}
 body.turno-full{overflow:hidden}
 .turno-full-entrar-wrap{display:flex;justify-content:flex-end;margin:0 0 8px}
@@ -3746,13 +3751,9 @@ async function loadTurno() {
     const reabrirBtn = !isAberto && isAdminUser
       ? `<button type="button" class="btn btn-ghost btn-sm" style="margin-left:8px" onclick="reabrirTurno(event, '${turno.id}')">Reabrir</button>`
       : '';
-    // Só turnos abertos (fechado não se preenche — nem pelo admin).
-    const preencherBtn = isAberto
-      ? `<button type="button" class="btn btn-primary btn-sm" style="margin-right:6px" title="Preencher tudo deste turno de uma vez" onclick="runAction(event, () => abrirPreencherTurno({ data: S.date, nome: '${turno.nome}' }))">📝 Preencher turno</button>`
-      : '';
     show('turno-header-actions', isAberto
-      ? `${preencherBtn}<button type="button" class="btn btn-danger btn-sm" onclick="fecharTurno(event, '${turno.id}')">Fechar</button>`
-      : `${preencherBtn}<span class="badge badge-grey">Fechado</span>${reabrirBtn}`
+      ? `<button type="button" class="btn btn-danger btn-sm" onclick="fecharTurno(event, '${turno.id}')">Fechar</button>`
+      : `<span class="badge badge-grey">Fechado</span>${reabrirBtn}`
     );
 
     // Folha de stock: Menu, Ingredientes, Bebidas e Outros (copos, vasilhames…)
@@ -4061,10 +4062,12 @@ async function loadTurno() {
     const isAdminAbas = !!(S.user && S.user.role === 'admin');
     const abasOcultasOn = isAdminAbas && abasOcultasVisiveis();
     const abasOcultas = turnoFechado ? ['caixas','diferencas','vendas','registos'] : ['caixas','diferencas'];
-    const allowedTabs = ['pedidos','stock','validacao','caixa','movimentos','escala'].concat(abasOcultasOn ? abasOcultas : []);
+    const allowedTabs = ['pedidos','stock','validacao','caixa','movimentos','escala','junto'].concat(turnoFechado ? [] : ['preencher']).concat(abasOcultasOn ? abasOcultas : []);
     const activeTab = allowedTabs.includes(S.turnoTab) ? S.turnoTab : 'stock';
     const tabCls = (k) => 'turno-tab' + (activeTab === k ? ' active' : '');
-    const panelCls = (k) => 'turno-tab-panel' + (activeTab === k ? ' active' : '');
+    // «junto»: Caixa, Entradas e Saídas e Escala visíveis na mesma aba.
+    const JUNTO = ['caixa', 'movimentos', 'escala'];
+    const panelCls = (k) => 'turno-tab-panel' + (activeTab === k || (activeTab === 'junto' && JUNTO.includes(k)) ? ' active' : '');
     show('turno-content', `
       <div id="turno-avisos"></div>
       <div id="turno-checklist-bar"></div>
@@ -4075,6 +4078,8 @@ async function loadTurno() {
           <button type="button" class="${tabCls('caixa')}" data-turno-tab="caixa" onclick="runAction(event, async (ev) => { await switchTurnoTab('caixa', ev.currentTarget); })">💰 Caixa</button>
           <button type="button" class="${tabCls('movimentos')}" data-turno-tab="movimentos" onclick="runAction(event, async (ev) => { await switchTurnoTab('movimentos', ev.currentTarget); })">🔄 Entradas e Saídas</button>
           <button type="button" class="${tabCls('escala')}" data-turno-tab="escala" onclick="runAction(event, async (ev) => { await switchTurnoTab('escala', ev.currentTarget); })">👥 Escala</button>
+          <button type="button" class="${tabCls('junto')}" data-turno-tab="junto" title="Caixa, Entradas e Saídas e Escala na mesma aba" onclick="runAction(event, async (ev) => { await switchTurnoTab('junto', ev.currentTarget); })">🗂️ Caixa · Entradas · Escala</button>
+          ${turnoFechado ? '' : `<button type="button" class="${tabCls('preencher')}" data-turno-tab="preencher" onclick="runAction(event, async (ev) => { await switchTurnoTab('preencher', ev.currentTarget); })">📝 Preencher turno</button>`}
           ${abasOcultasOn ? abasOcultasBotoesHtml(abasOcultas, tabCls) : ''}
           ${isAdminAbas ? `<button type="button" class="turno-tab" style="margin-left:auto;color:#a78bfa" title="Mostrar/esconder as abas ocultas (só admin)" onclick="alternarAbasOcultas()">${abasOcultasOn ? '✕ Menos' : '⋯ Mais'}</button>` : ''}
       </div>
@@ -4279,6 +4284,7 @@ async function loadTurno() {
         ${turnoAreasTrabalhoHtml()}
       </div>
 
+      ${turnoFechado ? '' : `<div id="tab-preencher" class="${panelCls('preencher')}"><div id="pt-overlay"></div></div>`}
       <div id="tab-escala" class="${panelCls('escala')}">
         <div class="card">
           <div class="card-title">👥 Escala do Turno</div>
@@ -4310,10 +4316,16 @@ async function loadTurno() {
     await loadTurnoResumoTab(turno.id);
     renderIrregularidadesTurno();
     loadTurnoAreasEscalados();
+    document.getElementById('turno-content')?.classList.toggle('turno-junto', activeTab === 'junto');
     if (activeTab === 'vendas' || activeTab === 'pedidos' || activeTab === 'caixa') {
       try { await loadVendasMenu(turno.id, !!S.turnoCanEdit); } catch (_) {}
     } else if (activeTab === 'escala') {
       try { await loadEscalaTurno(); } catch (_) {}
+    } else if (activeTab === 'junto') {
+      try { await loadVendasMenu(turno.id, !!S.turnoCanEdit); } catch (_) {}
+      try { await loadEscalaTurno(); } catch (_) {}
+    } else if (activeTab === 'preencher') {
+      try { await abrirPreencherTurno({ data: S.date, nome: turno.nome }); } catch (_) {}
     }
   } catch(e) {
     show('turno-content', `<div class="alert alert-error">${e.message}</div>`);
@@ -11773,6 +11785,7 @@ async function exportarVariosTurnosExcel(lista, layout, periodo) {
  *  (idempotente — os painéis podem ser redesenhados). */
 function garantirBotoesEcraInteiro() {
   document.querySelectorAll('.turno-tab-panel').forEach((p) => {
+    if (p.id === 'tab-preencher') return;
     if (p.querySelector(':scope > .turno-full-entrar-wrap')) return;
     const w = document.createElement('div');
     w.className = 'turno-full-entrar-wrap';
@@ -11815,17 +11828,23 @@ async function switchTurnoTab(name, btn) {
   try { persistUiState(); } catch (_) {}
   document.querySelectorAll('.turno-tab-panel').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.turno-tab').forEach(b => b.classList.remove('active'));
-  document.getElementById('tab-' + name)?.classList.add('active');
+  const junto = name === 'junto';
+  document.getElementById('turno-content')?.classList.toggle('turno-junto', junto);
+  if (junto) ['caixa', 'movimentos', 'escala'].forEach((k) => document.getElementById('tab-' + k)?.classList.add('active'));
+  else document.getElementById('tab-' + name)?.classList.add('active');
   garantirBotoesEcraInteiro();
   if (btn) btn.classList.add('active');
   else document.querySelector(`.turno-tab[data-turno-tab="${name}"]`)?.classList.add('active');
-  if (name === 'escala') {
+  if (name === 'escala' || junto) {
     await loadEscalaTurno();
+  }
+  if (name === 'preencher') {
+    await abrirPreencherTurno({ data: S.date, nome: S.turnoData && S.turnoData.nome });
   }
   if (name === 'stock' || name === 'validacao') {
     await sincronizarDeixadosAuto();
   }
-  if (name === 'stock' || name === 'caixa' || name === 'movimentos') {
+  if (name === 'stock' || name === 'caixa' || name === 'movimentos' || junto) {
     // Entradas de stock e Caixa — movimentos vivem agora na aba Movimentos,
     // mas o loader partilhado continua a correr também ao entrar em Stock/
     // Caixa (mantém dados frescos; os mounts existem sempre no DOM).
@@ -11833,7 +11852,7 @@ async function switchTurnoTab(name, btn) {
     const stock = S.turnoData?.stock || [];
     if (tid) await loadRegistosMovimentosSection(tid, stock, !!S.turnoCanEdit);
   }
-  if (name === 'vendas' || name === 'pedidos' || name === 'caixa') {
+  if (name === 'vendas' || name === 'pedidos' || name === 'caixa' || junto) {
     const tid = S.turnoData?.id;
     if (tid) await loadVendasMenu(tid, !!S.turnoCanEdit);
   }
@@ -12306,17 +12325,16 @@ async function abrirPreencherTurno(opts) {
     equipa: [], pedidos: [], trocas: [], stockMovs: [], dinheiroMovs: [], caixa: { tpa: '', transf: '', din: '' }, notas: '', notasAdmin: '',
     done: {}, mexeu: {}, tpaFoto: null, aGravar: false, msg: '', ok: false, turnoFull: null, finoDeixado: '', finoDesp: '', finoCopos: '', finoValor: ''
   };
-  document.getElementById('pt-overlay')?.remove();
-  const ov = document.createElement('div');
-  ov.id = 'pt-overlay';
-  // Começa abaixo da faixa do ambiente (Produção · UI …), que fica por cima.
-  const topo = parseInt(document.body.style.paddingTop, 10) || 0;
-  ov.style.cssText = `position:fixed;left:0;right:0;bottom:0;top:${topo}px;z-index:1480;background:#0f172a;overflow:auto;-webkit-overflow-scrolling:touch`;
+  // Vive dentro da aba «📝 Preencher turno» (não é uma janela por cima).
+  const ov = document.getElementById('pt-overlay');
+  if (!ov) throw new Error('Abre o turno (aberto) para o preencher.');
   ov.innerHTML = '<div style="padding:60px;text-align:center;color:#94a3b8"><div class="spinner"></div><div style="margin-top:10px">A carregar…</div></div>';
-  document.body.appendChild(ov);
-  ov.addEventListener('input', ptOnInput);
-  ov.addEventListener('change', ptOnInput);
-  ov.addEventListener('click', (e) => { const b = e.target.closest('[data-pt-acao]'); if (b) ptOnAcao(b, e); });
+  if (!ov.dataset.ptLigado) {
+    ov.dataset.ptLigado = '1';
+    ov.addEventListener('input', ptOnInput);
+    ov.addEventListener('change', ptOnInput);
+    ov.addEventListener('click', (e) => { const b = e.target.closest('[data-pt-acao]'); if (b) ptOnAcao(b, e); });
+  }
   try {
     const [prods, pessoas, prom] = await Promise.all([
       api('GET', '/produtos?todos=0'),
@@ -12653,7 +12671,7 @@ function ptResumo() {
   return `${PT.msg ? `<div class="alert ${PT.ok ? 'alert-success' : 'alert-error'}" style="margin-bottom:10px;white-space:pre-wrap">${escapeHtml(PT.msg)}</div>` : ''}
     <div style="display:flex;gap:8px;flex-wrap:wrap">
       <button type="button" class="btn btn-success" style="flex:1;padding:14px;font-weight:700;font-size:15px" data-pt-acao="gravar"${PT.aGravar || !PT.nome || (PT.turno && PT.turno.estado !== 'aberto') ? ' disabled' : ''}>${PT.aGravar ? 'A gravar…' : '💾 Gravar tudo'}</button>
-      ${PT.ok && PT.turno ? `<button type="button" class="btn btn-primary" style="flex:1;padding:14px" data-pt-acao="ver-turno">Abrir o turno (ver / fechar)</button>` : ''}
+      ${PT.ok && PT.turno ? `<button type="button" class="btn btn-primary" style="flex:1;padding:14px" data-pt-acao="ver-turno">Ver o turno (Caixa / fechar)</button>` : ''}
     </div>`;
 }
 
@@ -12664,19 +12682,11 @@ function ptRender() {
   const bloco = (p, i) => (p.k === 'rever'
     ? `<div id="pt-gravar" style="margin:4px 0 12px">${secs[p.k]()}</div>`
     : `<div class="card" style="margin-bottom:12px"><div class="card-title">${i + 1}. ${p.t}</div>${secs[p.k]()}</div>`);
-  const scrollY = ov.scrollTop;
-  // Tudo numa página (sem passo a passo).
+  // Tudo numa página, dentro da aba do turno.
   ov.innerHTML = `
-    <div style="position:sticky;top:0;z-index:2;background:#1e293b;border-bottom:1px solid #334155;padding:8px 12px;padding-top:max(8px,env(safe-area-inset-top))">
-      <div style="display:flex;align-items:center;gap:8px">
-        <strong style="color:#f1f5f9;font-size:15px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">📝 Preencher turno${PT.nome ? ` · ${turnoLabel(PT.nome)} ${xlDataPt(PT.data)}` : ''}</strong>
-        <button type="button" class="btn btn-ghost btn-sm" data-pt-acao="sair">✕</button>
-      </div>
-    </div>
-    <div style="max-width:760px;margin:0 auto;padding:12px 12px 60px">
+    <div style="max-width:760px;margin:0 auto;padding:4px 0 40px">
       ${PT_PASSOS.map(bloco).join('')}
     </div>`;
-  ov.scrollTop = scrollY;
   // Depois de gravar (ou de um erro), mostra a mensagem no fim.
   if (PT.irGravar) { PT.irGravar = false; document.getElementById('pt-gravar')?.scrollIntoView({ block: 'end' }); }
 }
@@ -12747,13 +12757,6 @@ function ptOnAcao(b, ev) {
   const a = b.getAttribute('data-pt-acao');
   const i = parseInt(b.getAttribute('data-i'), 10), j = parseInt(b.getAttribute('data-j'), 10);
   const ref = () => novoClientRef();
-  if (a === 'sair') {
-    document.getElementById('pt-overlay')?.remove();
-    const tinha = PT && PT.ok;
-    PT = null;
-    if (tinha) { if (S.page === 'turno') loadTurno().catch(() => {}); else if (S.page === 'dia') loadDia().catch(() => {}); }
-    return;
-  }
   if (a === 'ir') PT.passo = Math.max(0, Math.min(PT_PASSOS.length - 1, i));
   else if (a === 'voltar') PT.passo = Math.max(0, PT.passo - 1);
   else if (a === 'seguinte') PT.passo = Math.min(PT_PASSOS.length - 1, PT.passo + 1);
@@ -12769,11 +12772,10 @@ function ptOnAcao(b, ev) {
   else if (a === 'din-rem') PT.dinheiroMovs.splice(i, 1);
   else if (a === 'gravar') { runAction(ev, ptGravar); return; }
   else if (a === 'ver-turno') {
-    const tid = PT.turno.id, data = PT.data;
-    document.getElementById('pt-overlay')?.remove();
+    // Recarrega o turno com o que foi gravado e mostra a Caixa (para fechar).
     PT = null;
-    S.date = data;
-    navigate('turno', { turnoId: String(tid) });
+    S.turnoTab = 'caixa';
+    loadTurno().catch(() => {});
     return;
   } else return;
   ptGuardarRascunho();
@@ -12908,7 +12910,7 @@ async function ptGravar() {
     try { localStorage.removeItem(ptChave()); } catch (_) {}
     await ptCarregarTurno();
     PT.ok = true;
-    PT.msg = 'Tudo gravado. ✓\nPara fechar o turno, abre-o e carrega em «Fechar» (o sistema confirma o checklist e a foto do TPA).';
+    PT.msg = 'Tudo gravado. ✓\nPara fechar o turno, carrega em «Fechar» no topo (o sistema confirma o checklist e a foto do TPA).';
   } catch (e) {
     PT.ok = false;
     PT.msg = `Parou: ${e.message || e}\nO que já foi gravado está marcado como «gravado»; corrige e carrega outra vez em Gravar tudo (não duplica).`;

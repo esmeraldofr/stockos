@@ -35,6 +35,11 @@ function sqlPPrecoNaData() {
   if (!_sqlUsePrecoHistorico) return `p.preco::numeric`;
   return `COALESCE((SELECT h.preco FROM produto_preco_historico h WHERE h.produto_id = p.id AND ${sqlWhereHistLteTurno('t')} ORDER BY h.valid_from DESC, ${SQL_ORD_H} DESC LIMIT 1), p.preco)::numeric`;
 }
+/** Preço do pacote de copos em vigor no turno (alias t) — histórico. */
+function sqlPPacoteNaData() {
+  if (!_sqlUsePrecoHistorico) return `p.preco_copos_pacote::numeric`;
+  return `COALESCE((SELECT h.preco_copos_pacote FROM produto_preco_historico h WHERE h.produto_id = p.id AND ${sqlWhereHistLteTurno('t')} ORDER BY h.valid_from DESC, ${SQL_ORD_H} DESC LIMIT 1), p.preco_copos_pacote)::numeric`;
+}
 function sqlGteStockVendido() {
   return `GREATEST(0::numeric, COALESCE(ts.encontrado,0)::numeric + COALESCE(ts.entrada,0)::numeric - COALESCE(ts.deixado,0)::numeric)`;
 }
@@ -5877,6 +5882,71 @@ app.put('/api/config/fino-barril', auth, requireRole('admin'), async (req, res) 
 });
 
 // Campos da calculadora «Copos do balcão» guardados por turno.
+// ── PREÇOS NO TURNO ── preço em vigor neste turno e alteração «a partir
+// deste turno» (fica no histórico com a data e o turno; os turnos seguintes
+// usam-no até haver outra alteração). Turnos anteriores não mudam.
+app.get('/api/turnos/:id/precos', auth, async (req, res) => {
+  try {
+    await ensureProdutoPrecoHistoricoLive().catch(() => {});
+    const r = await queryEmpresa(
+      `SELECT p.id, p.nome, p.categoria, COALESCE(p.qtd_copos_pacote,0)::int AS qtd_copos_pacote,
+              ${sqlPPrecoNaData()} AS preco, ${sqlPPacoteNaData()} AS preco_copos_pacote,
+              ${_sqlUsePrecoHistorico ? `EXISTS (SELECT 1 FROM produto_preco_historico h WHERE h.produto_id = p.id AND h.valid_from = t.data AND h.valid_from_turno = t.nome)` : 'false'} AS mudou_neste_turno
+         FROM produtos p JOIN turnos t ON t.id = $1
+        WHERE p.ativo = true AND p.empresa_id = $2
+          AND (p.categoria IN ('menu','bebida') OR COALESCE(p.venda_avulso,false))
+          AND lower(trim(p.nome)) <> 'fino barril'
+        ORDER BY p.categoria, p.nome`, [req.params.id, empresaDe(req)],
+      `SELECT p.id, p.nome, p.categoria, COALESCE(p.qtd_copos_pacote,0)::int AS qtd_copos_pacote,
+              ${sqlPPrecoNaData()} AS preco, ${sqlPPacoteNaData()} AS preco_copos_pacote, false AS mudou_neste_turno
+         FROM produtos p JOIN turnos t ON t.id = $1
+        WHERE p.ativo = true AND (p.categoria IN ('menu','bebida') OR COALESCE(p.venda_avulso,false))
+          AND lower(trim(p.nome)) <> 'fino barril'
+        ORDER BY p.categoria, p.nome`, [req.params.id]
+    );
+    res.json(r.rows);
+  } catch (e) { res.status(500).json({ erro: e.message }); }
+});
+app.put('/api/turnos/:id/precos', auth, requireRole('admin', 'gestor'), async (req, res) => {
+  try {
+    await ensureProdutoPrecoHistoricoLive().catch(() => {});
+    if (!_sqlUsePrecoHistorico) return res.status(400).json({ erro: 'O histórico de preços não está disponível nesta base de dados.' });
+    const t = await query(`SELECT id, data, nome FROM turnos WHERE id=$1`, [req.params.id]);
+    if (!t.rows.length) return res.status(404).json({ erro: 'Turno não encontrado' });
+    const tu = t.rows[0];
+    const dataTurno = normDataPostgres(tu.data);
+    const lista = Array.isArray(req.body && req.body.precos) ? req.body.precos : [];
+    let alterados = 0;
+    for (const it of lista) {
+      const preco = parseFloat(it && it.preco);
+      if (!it || !it.produto_id || !Number.isFinite(preco) || preco < 0) continue;
+      const pr = await query(`SELECT id, preco_copos_pacote, qtd_copos_pacote FROM produtos WHERE id=$1`, [it.produto_id]);
+      if (!pr.rows.length) continue;
+      const pcpIn = parseFloat(it.preco_copos_pacote);
+      const pcp = Number.isFinite(pcpIn) && pcpIn >= 0 ? pcpIn : (parseFloat(pr.rows[0].preco_copos_pacote) || 0);
+      const qcp = parseInt(pr.rows[0].qtd_copos_pacote, 10) || 0;
+      await query(
+        `INSERT INTO produto_preco_historico (produto_id, valid_from, valid_from_turno, preco, preco_copos_pacote, qtd_copos_pacote)
+         VALUES ($1, $2::date, $3, $4, $5, $6)
+         ON CONFLICT (produto_id, valid_from, valid_from_turno) DO UPDATE SET
+           preco = EXCLUDED.preco, preco_copos_pacote = EXCLUDED.preco_copos_pacote, qtd_copos_pacote = EXCLUDED.qtd_copos_pacote`,
+        [it.produto_id, dataTurno, tu.nome, preco, pcp, qcp]
+      );
+      // Preço actual do produto = o da alteração mais recente do histórico
+      // (uma alteração num turno antigo não apaga uma posterior).
+      await query(
+        `UPDATE produtos p SET preco = h.preco, preco_copos_pacote = h.preco_copos_pacote
+           FROM (SELECT preco, preco_copos_pacote FROM produto_preco_historico WHERE produto_id = $1
+                 ORDER BY valid_from DESC, (CASE valid_from_turno WHEN 'manha' THEN 1 WHEN 'tarde' THEN 2 WHEN 'noite' THEN 3 ELSE 0 END) DESC LIMIT 1) h
+          WHERE p.id = $1`,
+        [it.produto_id]
+      );
+      alterados++;
+    }
+    res.json({ ok: true, alterados, a_partir_de: { data: dataTurno, turno: tu.nome } });
+  } catch (e) { res.status(500).json({ erro: e.message }); }
+});
+
 app.get('/api/turnos/:id/fino-calc', auth, async (req, res) => {
   try {
     const r = await query(`SELECT v FROM stockos_meta WHERE k=$1`, [`fino_calc:t${parseInt(req.params.id, 10) || 0}`]);
@@ -7843,8 +7913,9 @@ app.get('/api/turnos/:id/pedidos', auth, async (req, res) => {
               ) AS promotor_clocked_in,
               tpl.id AS linha_id, tpl.produto_id, tpl.quantidade,
               ${devSel} AS quantidade_devolvida,
-              p.nome AS produto_nome, p.preco, p.venda_por_copo, p.kg_por_copo,
-              p.preco_copos_pacote, p.qtd_copos_pacote, COALESCE(p.comissao_pct,0) AS comissao_pct, p.categoria AS produto_categoria
+              -- Preço em vigor NO TURNO (histórico), não o preço actual.
+              p.nome AS produto_nome, ${sqlPPrecoNaData()} AS preco, p.venda_por_copo, p.kg_por_copo,
+              ${sqlPPacoteNaData()} AS preco_copos_pacote, p.qtd_copos_pacote, COALESCE(p.comissao_pct,0) AS comissao_pct, p.categoria AS produto_categoria
        FROM turno_pedidos tp
        JOIN turnos t ON t.id = tp.turno_id
        LEFT JOIN utilizadores u ON u.id = tp.promotor_id
@@ -7942,8 +8013,9 @@ app.get('/api/pedidos', auth, async (req, res) => {
               u.nome AS promotor_nome,
               tpl.id AS linha_id, tpl.produto_id, tpl.quantidade,
               ${devSel} AS quantidade_devolvida,
-              p.nome AS produto_nome, p.preco, p.venda_por_copo, p.kg_por_copo,
-              p.preco_copos_pacote, p.qtd_copos_pacote, COALESCE(p.comissao_pct,0) AS comissao_pct, p.categoria AS produto_categoria
+              -- Preço em vigor NO TURNO (histórico), não o preço actual.
+              p.nome AS produto_nome, ${sqlPPrecoNaData()} AS preco, p.venda_por_copo, p.kg_por_copo,
+              ${sqlPPacoteNaData()} AS preco_copos_pacote, p.qtd_copos_pacote, COALESCE(p.comissao_pct,0) AS comissao_pct, p.categoria AS produto_categoria
        FROM turno_pedidos tp
        JOIN turnos t ON t.id = tp.turno_id
        LEFT JOIN utilizadores u ON u.id = tp.promotor_id
@@ -8055,15 +8127,16 @@ app.post('/api/turnos/:turnoId/pedidos/:pedidoId/devolver', auth, async (req, re
               COALESCE(tpl.qtd_devolvida,0) AS qtd_devolvida,
               tp.turno_id, tp.tipo_pagamento, tp.promotor_id,
               tp.promotor_modo, COALESCE(tp.promotor_pct_total,0) AS promotor_pct_total,
-              p.nome AS produto_nome, p.preco, p.venda_por_copo, p.kg_por_copo,
+              p.nome AS produto_nome, ${sqlPPrecoNaData()} AS preco, p.venda_por_copo, p.kg_por_copo,
               COALESCE(p.qtd_copos_pacote,0) AS qtd_copos_pacote,
-              COALESCE(p.preco_copos_pacote,0) AS preco_copos_pacote,
+              COALESCE(${sqlPPacoteNaData()},0) AS preco_copos_pacote,
               COALESCE(p.comissao_pct,0) AS comissao_pct
        FROM turno_pedido_linhas tpl
        JOIN turno_pedidos tp ON tp.id = tpl.pedido_id
+       JOIN turnos t ON t.id = tp.turno_id
        JOIN produtos p ON p.id = tpl.produto_id
        WHERE tpl.id = $1 AND tpl.pedido_id = $2 AND tp.turno_id = $3
-       FOR UPDATE`,
+       FOR UPDATE OF tpl`,
       [linhaId, pedidoId, turnoId]
     );
     if (!lr.rows.length) {
@@ -8296,9 +8369,11 @@ app.post('/api/turnos/:id/pedidos', auth, async (req, res) => {
     let comissaoPotencial = 0;
     for (const line of normalized) {
       const pr = await client.query(
-        `SELECT nome, preco, venda_por_copo, kg_por_copo, qtd_copos_pacote, preco_copos_pacote, ${fpOn ? 'COALESCE(forca_pacote,false)' : 'false'} AS forca_pacote, COALESCE(comissao_pct,0) AS comissao_pct
-         FROM produtos WHERE id=$1`,
-        [line.produto_id]
+        // Preço em vigor NO TURNO (histórico): um turno passado usa o preço dessa altura.
+        `SELECT p.nome, ${sqlPPrecoNaData()} AS preco, p.venda_por_copo, p.kg_por_copo, p.qtd_copos_pacote, ${sqlPPacoteNaData()} AS preco_copos_pacote,
+                ${fpOn ? 'COALESCE(p.forca_pacote,false)' : 'false'} AS forca_pacote, COALESCE(p.comissao_pct,0) AS comissao_pct
+         FROM produtos p JOIN turnos t ON t.id = $2 WHERE p.id=$1`,
+        [line.produto_id, turnoId]
       );
       const p = pr.rows[0];
       // Produtos com "Só em lote" exigem quantidade múltipla de qtd_copos_pacote.

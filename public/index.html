@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-12-01-aba-junto">
+<html lang="pt" data-stockos-ui="2026-12-01-fino-caixa">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -13383,7 +13383,7 @@ function relatorioFinoBarril(t) {
   const pid = prodIdKey(row.produto_id);
   const b = (stockBuf && stockBuf[pid]) || {};
   const num = (v) => (v === null || v === undefined || v === '' ? NaN : parseFloat(v));
-  const enc = num(b.encontrado !== undefined ? b.encontrado : row.encontrado);
+  const enc = num(b.encontrado != null ? b.encontrado : row.encontrado);
   const dei = num(b.deixado !== undefined ? b.deixado : row.deixado);
   const tara = finoCfg().tara, cheio = finoCfg().cheio;
   let trocas = 0;
@@ -13485,42 +13485,47 @@ function renderRelatorioFino() {
       renderRelatorioFino();
     }).catch(() => {});
   }
-  const despHtml = `<label style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin:2px 0 8px;font-size:13px;color:#cbd5e1">
-      <span>🗑️ Fino desperdiçado (kg)<br><small style="color:#64748b">espuma, copos deitados fora…</small></span>
-      <input type="number" min="0" step="any" inputmode="decimal" value="${(S.__finoDesp || {})[tid] || ''}" placeholder="0" ${S.turnoCanEdit || (S.user && S.user.role === 'admin') ? '' : 'disabled'}
-        onchange="guardarFinoDesperdicio(this.value)" style="width:100px;background:#0f172a;color:#f1f5f9;border:1px solid #334155;border-radius:8px;padding:6px 8px;text-align:right"/></label>`
-    + (() => {
-      const man = (S.__finoMan || {})[tid] || {};
-      const ed = S.turnoCanEdit || (S.user && S.user.role === 'admin') ? '' : 'disabled';
-      const inp = (campo, v, ph) => `<input type="number" min="0" step="any" inputmode="decimal" value="${v == null ? '' : v}" placeholder="${ph}" ${ed}
-        onchange="guardarFinoManual('${campo}', this.value)" style="width:100px;background:#0f172a;color:#f1f5f9;border:1px solid #334155;border-radius:8px;padding:6px 8px;text-align:right"/>`;
-      return `<div style="border:1px dashed #334155;border-radius:8px;padding:6px 8px;margin:0 0 8px">
-        <div style="font-size:11px;color:#94a3b8;margin-bottom:4px">✍️ Contagem manual (o que a equipa contou)</div>
-        <label style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin:2px 0;font-size:13px;color:#cbd5e1"><span>🍺 Copos de fino vendidos</span>${inp('copos', man.copos, 'copos')}</label>
-        <label style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin:2px 0;font-size:13px;color:#cbd5e1"><span>💰 Valor do fino vendido (Kz)</span>${inp('valor', man.valor, 'Kz')}</label>
-      </div>`;
-    })();
-  if (!r.ok) { mount.innerHTML = despHtml + '<span style="color:#64748b;font-size:13px">Falta o peso encontrado ou o peso do barril deixado (pesa o barril no fim do turno e escreve-o no Deixado do Fino Barril, na aba Stock).</span>'; return; }
-  const cor = Math.abs(r.difKg) < 0.1 ? '#86efac' : r.difKg > 0 ? '#f87171' : '#fb923c';
-  mount.innerHTML = `${despHtml}<div style="font-size:13px;line-height:1.7">
-    ${L('Peso encontrado · deixado', `${fmtNum(r.enc)} kg · ${fmtNum(r.dei)} kg${r.trocas ? ` · ${r.trocas} troca${r.trocas === 1 ? '' : 's'}` : ''}`)}
-    ${finoContaLinhas(r.conta).map(([a, b2]) => L(a, b2)).join('')}
-    ${L('<strong style="color:#cbd5e1">Kg vendidos (barris)</strong>', `<strong>${fmtNum(r.kgVend)} kg</strong>`, 'border-top:1px dashed #334155;margin-top:4px;padding-top:4px')}
-    ${r.desperdicio ? L('Fino desperdiçado', `−${fmtNum(r.desperdicio)} kg`) : ''}
-    ${L('<strong style="color:#cbd5e1">Copos vendidos</strong>', `<strong style="color:#93c5fd">${fmtNum(r.kgCopos)} ÷ ${fmtNum(r.kgCopo)} = ${fmtNum(r.coposVend)} copos</strong>`)}
-    <div style="color:#94a3b8;margin-top:6px">Vendido no balcão</div>
-    ${r.vendas.length ? r.vendas.map((x) => L(escapeHtml(x.nome), `${fmtNum(x.qtd)} × ${fmtNum(x.kgc)} = ${fmtNum(x.kg)} kg · ${fmt(x.valor)}`)).join('') : '<div style="color:#64748b">Sem pedidos de Fino.</div>'}
-    ${L('<strong style="color:#cbd5e1">Total balcão</strong>', `<strong>${fmtNum(r.kgBalcao)} kg · ${fmtNum(r.coposBalcao)} copos · ${fmt(r.valorBalcao)}</strong>`)}
-    ${(() => {
-      const man = (S.__finoMan || {})[tid] || {};
-      if (man.copos == null && man.valor == null) return '';
-      const dc = man.copos != null ? Math.round((man.copos - r.coposVend) * 10) / 10 : null;
-      return `<div style="color:#94a3b8;margin-top:6px">Contagem manual</div>`
-        + (man.copos != null ? L('Copos contados', `${fmtNum(man.copos)} copos <small style="color:${Math.abs(dc) < 1 ? '#86efac' : '#fb923c'}">(${dc === 0 ? 'igual ao cálculo' : `${dc > 0 ? '+' : '−'}${fmtNum(Math.abs(dc))} vs cálculo`})</small>`) : '')
-        + (man.valor != null ? L('Valor contado', `${fmt(man.valor)} <small style="color:#94a3b8">(balcão ${fmt(r.valorBalcao)})</small>`) : '');
-    })()}
-    ${L('Diferença (barris − balcão)', `<strong style="color:${cor}">${Math.abs(r.difKg) < 0.1 ? '✓ bate' : `${r.difKg > 0 ? '+' : '−'}${fmtNum(Math.abs(r.difKg))} kg · ≈ ${fmtNum(Math.abs(r.difCopos))} copos · ≈ ${fmt(Math.abs(r.difKz))}`}</strong>`, 'border-top:1px dashed #334155;margin-top:4px;padding-top:4px')}
-  </div>`;
+  // Mesma lógica e ordem do «📝 Preencher turno» (secção Fino Barril):
+  // campos (peso deixado, desperdício, copos e valor contados) e relatório.
+  const cfgF = finoCfg();
+  const man = (S.__finoMan || {})[tid] || {};
+  const ed = S.turnoCanEdit || (S.user && S.user.role === 'admin') ? '' : 'disabled';
+  const pidB = barrilRow ? prodIdKey(barrilRow.produto_id) : '';
+  const IN = 'width:100%;box-sizing:border-box;background:#0b1220;color:#f1f5f9;border:1px solid #334155;border-radius:8px;padding:8px 10px;font-size:15px';
+  const LB = 'display:block;font-size:12px;color:#94a3b8;margin:0 0 4px';
+  const campo = (rot, v, onchange, ph, extra) => `<div><label style="${LB}">${rot}</label><input type="number" min="0" step="any" inputmode="decimal" value="${v == null ? '' : v}" placeholder="${ph}" ${extra || ed} onchange="${onchange}" style="${IN}"></div>`;
+  const deixAttr = !S.turnoCanEdit || (S.turnoData && S.turnoData.deixados_fechados_em) ? 'disabled' : '';
+  const camposHtml = `<div style="font-size:12px;color:#94a3b8;margin-bottom:8px">Vasilhame ${fmtNum(cfgF.tara)} kg · barril selado ${fmtNum(cfgF.cheio)} kg · barril do meio ${FINO_KG_BARRIL_MEIO} kg · copo ${fmtNum(cfgF.kg_copo)} kg (admin).</div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
+      ${campo('⚖️ Peso do barril deixado (kg)', Number.isFinite(r.dei) ? r.dei : '', `updateStock('${pidB}','deixado',this.value);renderRelatorioFino()`, 'pesa no fim do turno', deixAttr)}
+      ${campo('🗑️ Fino desperdiçado (kg)', (S.__finoDesp || {})[tid] || '', 'guardarFinoDesperdicio(this.value)', '0')}
+      ${campo('🍺 Copos de fino vendidos (contagem manual)', man.copos, "guardarFinoManual('copos', this.value)", 'copos')}
+      ${campo('💰 Valor do fino vendido (Kz, manual)', man.valor, "guardarFinoManual('valor', this.value)", 'Kz')}
+    </div>`;
+  const dif = r.ok ? r.difKg : NaN;
+  const cor = Math.abs(dif) < 0.1 ? '#86efac' : dif > 0 ? '#f87171' : '#fb923c';
+  mount.innerHTML = `${camposHtml}
+    <div style="border-top:1px solid #334155;padding-top:10px;font-size:13px;line-height:1.75">
+      <div style="font-weight:700;color:#cbd5e1;margin-bottom:4px">📋 Relatório do Fino Barril</div>
+      ${L('Peso encontrado', Number.isFinite(r.enc) ? `${fmtNum(r.enc)} kg` : '<span style="color:#64748b">—</span>')}
+      ${L('Trocas de barril', String(r.trocas))}
+      ${r.ok ? finoContaLinhas(r.conta).map(([a, b2]) => L(a, b2)).join('')
+        + L('<strong style="color:#cbd5e1">Kg vendidos (barris)</strong>', `<strong>${fmtNum(r.kgVend)} kg</strong>`, 'border-top:1px dashed #334155;margin-top:4px;padding-top:4px')
+        + (r.desperdicio ? L('Fino desperdiçado', `−${fmtNum(r.desperdicio)} kg`) : '')
+        + L('<strong style="color:#cbd5e1">Copos vendidos</strong>', `<strong style="color:#93c5fd">${fmtNum(r.kgCopos)} ÷ ${fmtNum(r.kgCopo)} = ${fmtNum(r.coposVend)}</strong>`)
+        : '<div style="color:#64748b">Escreve o peso do barril deixado para calcular.</div>'}
+      <div style="color:#94a3b8;margin-top:4px">Vendido no balcão</div>
+      ${r.vendas.length ? r.vendas.map((x) => L(escapeHtml(x.nome), `${fmtNum(x.qtd)} × ${fmtNum(x.kgc)} = ${fmtNum(x.kg)} kg · ${fmt(x.valor)}`)).join('') : '<div style="color:#64748b">Sem pedidos de Fino.</div>'}
+      ${L('<strong style="color:#cbd5e1">Total balcão</strong>', `<strong>${fmtNum(r.kgBalcao)} kg · ${fmtNum(r.coposBalcao)} copos · ${fmt(r.valorBalcao)}</strong>`, 'border-top:1px dashed #334155;margin-top:4px;padding-top:4px')}
+      ${r.ok ? L('Diferença (barris − balcão)', `<strong style="color:${cor}">${Math.abs(dif) < 0.1 ? '✓ bate' : `${dif > 0 ? '+' : '−'}${fmtNum(Math.abs(dif))} kg · ≈ ${fmtNum(Math.abs(r.difCopos))} copos · ≈ ${fmt(Math.abs(r.difKz))}`}</strong>`) : ''}
+      ${(() => {
+        if (man.copos == null && man.valor == null) return '';
+        const dc = man.copos != null && r.ok ? Math.round((man.copos - r.coposVend) * 10) / 10 : null;
+        return '<div style="color:#94a3b8;margin-top:4px">Contagem manual</div>'
+          + (man.copos != null ? L('Copos contados', `${fmtNum(man.copos)} copos${dc != null ? ` <small style="color:${Math.abs(dc) < 1 ? '#86efac' : '#fb923c'}">(${dc === 0 ? 'igual ao cálculo' : `${dc > 0 ? '+' : '−'}${fmtNum(Math.abs(dc))} vs cálculo`})</small>` : ''}`) : '')
+          + (man.valor != null ? L('Valor contado', `${fmt(man.valor)} <small style="color:#94a3b8">(balcão ${fmt(r.valorBalcao)})</small>`) : '');
+      })()}
+    </div>`;
 }
 
 /** 🧮 Calculadora de copos do Fino Barril:

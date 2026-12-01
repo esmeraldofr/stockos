@@ -6045,37 +6045,7 @@ app.post('/api/turnos/:id/fechar', auth, async (req, res) => {
       });
     }
     // A foto do recibo de fecho do TPA é opcional (não bloqueia o fecho).
-    // CHECKLIST: nenhum turno fecha com tarefas de abertura/fecho por
-    // fazer. Config por empresa; sem config, não bloqueia nada.
-    {
-      let cfgChk = null;
-      try {
-        const lojaT = r.rows[0].loja_id;
-        let empT = empresaDe(req);
-        if (lojaT) {
-          const le = await client.query(`SELECT empresa_id FROM lojas WHERE id=$1`, [lojaT]).catch(() => ({ rows: [] }));
-          if (le.rows.length) empT = le.rows[0].empresa_id || empT;
-        }
-        cfgChk = parseChecklistCfg(await getConfigEmpresa(empT, 'checklist_turno'));
-      } catch (_) { cfgChk = null; }
-      if (cfgChk && (cfgChk.abertura.length || cfgChk.fecho.length)) {
-        const marcado = (r.rows[0].checklist && typeof r.rows[0].checklist === 'object') ? r.rows[0].checklist : {};
-        const pend = [];
-        for (const fase of ['abertura', 'fecho']) {
-          cfgChk[fase].forEach((tarefa, i) => {
-            const m = marcado[fase] && marcado[fase][String(i)];
-            if (!(m && m.feito)) pend.push(`${fase === 'abertura' ? 'Abertura' : 'Fecho'} — ${tarefa}`);
-          });
-        }
-        if (pend.length) {
-          await client.query('ROLLBACK');
-          return res.status(400).json({
-            erro: `Checklist do turno incompleto — falta${pend.length === 1 ? '' : 'm'} ${pend.length} tarefa${pend.length === 1 ? '' : 's'}:\n• ` +
-              pend.slice(0, 6).join('\n• ') + (pend.length > 6 ? '\n…' : '')
-          });
-        }
-      }
-    }
+    // Checklist de abertura/fecho retirado — já não bloqueia o fecho.
     await client.query(
       `UPDATE turno_stock ts
        SET valor_vendas_reportado_kz = (${sqlFechoTurnoStockValorKz()})
@@ -6410,6 +6380,8 @@ app.put('/api/turnos/:id/stock', auth, async (req, res) => {
  *  às colunas Encontrado e Enc. caixa no PUT /api/turnos/:id/stock. */
 /** Tarefas por fazer de uma fase do checklist (portões dos registos). */
 async function checklistPendServidor(turnoId, fase, req) {
+  // Checklist (Abertura / Fecho — tarefas) retirado: nada fica pendente.
+  return [];
   try {
     await ensureChecklistCol();
     const t = await query(`SELECT loja_id, checklist FROM turnos WHERE id=$1`, [turnoId]);

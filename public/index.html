@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-12-01-tpa-foto-opcional">
+<html lang="pt" data-stockos-ui="2026-12-01-sem-checklist">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -12073,6 +12073,8 @@ function checklistEstadoLocal(tid) {
 /** Tarefas ainda por fazer (ambas as fases). fresco=true → config do
  *  servidor (usado nos portões de fecho, onde validar com cache é perigoso). */
 async function checklistPendentes(tid, fresco) {
+  // Checklist (Abertura / Fecho — tarefas) retirado: nada fica pendente.
+  return [];
   const cfg = await obterChecklistCfg(fresco);
   const estado = checklistEstadoLocal(tid);
   const pend = [];
@@ -12098,7 +12100,9 @@ function faseChecklistAtual(aberturaPendente) {
  *  inicial, fecho valida nos deixados; o fecho do turno exige tudo. */
 async function atualizarChecklistBar() {
   const bar = document.getElementById('turno-checklist-bar');
-  if (!bar || !S.turnoData) return;
+  // Checklist retirado: a barra «Abertura / Fecho — tarefas» não aparece.
+  if (bar) { bar.innerHTML = ''; bar.style.display = 'none'; }
+  return;
   const cfg = await obterChecklistCfg();
   const fechado = S.turnoData.estado === 'fechado';
   const pendTodas = await checklistPendentes(S.turnoData.id);
@@ -14412,12 +14416,12 @@ async function loadEscalaTurno() {
       ${info}
       <div class="card-title" style="margin-bottom:6px">📅 Escalados</div>
       ${escaladosHtml}
+      </div>
       <div id="turno-equipa-real-section">
         <div class="card-title" style="margin:16px 0 6px">✅ Quem realmente trabalhou</div>
         ${reaisHtml}
       </div>
-      ${alertaHtml}
-      </div>
+      <div class="escala-info">${alertaHtml}</div>
       ${addForm}
     `;
     if (canEdit) {

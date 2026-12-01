@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-12-01-outros-vendaveis">
+<html lang="pt" data-stockos-ui="2026-12-01-troca-auto">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -13467,7 +13467,14 @@ async function guardarFinoDesperdicio(valor) {
 }
 /** 🛢️ Troca de barril a partir dos campos do cartão do Fino (Caixa):
  *  valida e grava os mesmos registos do «Preencher turno». */
+let __trocaBarrilAGravar = false;
 async function registarTrocaBarrilCampos() {
+  // Um registo de cada vez (Enter + sair do campo disparam dois «change»).
+  if (__trocaBarrilAGravar) return;
+  __trocaBarrilAGravar = true;
+  try { await registarTrocaBarrilCamposAgora(); } finally { __trocaBarrilAGravar = false; }
+}
+async function registarTrocaBarrilCamposAgora() {
   const t = S.turnoData;
   if (!t || !S.turnoCanEdit) throw new Error('O turno não está aberto.');
   const fbRow = (t.stock || []).find((x) => isFinoBarrilNome(x.produto_nome));
@@ -13475,15 +13482,19 @@ async function registarTrocaBarrilCampos() {
   const r = relatorioFinoBarril(t);
   const ja = r ? r.trocas : 0;
   const total = Math.round(parseFloat(String((document.getElementById('tc-total') || {}).value || '').replace(',', '.')));
-  if (!Number.isFinite(total) || total < 0) { alert('Indica o número de trocas.'); return; }
-  if (total < ja) { alert(`Já há ${ja} troca(s) registada(s) neste turno — o número não pode ser menor.`); return; }
+  if (!Number.isFinite(total) || total < 0 || total < ja) {
+    // Grava sozinho como os outros campos: valor inválido volta ao registado.
+    turnoMsgErr(total < ja ? `Já há ${ja} troca(s) registada(s) neste turno — o número não pode ser menor.` : 'Indica o número de trocas.');
+    renderRelatorioFino();
+    return;
+  }
   const novas = total - ja;
-  if (!novas) { turnoMsgOk('Sem trocas novas.'); setTimeout(() => turnoMsgIdle(), 1500); return; }
+  if (!novas) return;
   const seladoNome = (n) => /barril/i.test(String(n || '')) && /(selad|cheio)/i.test(String(n || '')) && !isFinoBarrilNome(n);
   const seladoRow = (t.stock || []).find((x) => seladoNome(x.produto_nome));
   const seladoCat = seladoRow ? null : (posCacheRead('stockos.cache.produtosPos') || []).find((x) => x && x.ativo !== false && seladoNome(x.nome));
   const selado = seladoRow ? { id: seladoRow.produto_id } : (seladoCat ? { id: seladoCat.id } : null);
-  if (!confirm(`Registar ${novas} troca(s) de barril?\nCada troca: o barril que sai está vazio e o que entra é novo (+${fmtNum(Math.round((finoCfg().cheio - finoCfg().tara) * 1000) / 1000)} kg${selado ? ', −1 barril selado' : ''}).`)) return;
+  turnoMsgPending(`A gravar ${novas} troca(s) de barril…`);
   const { regs } = ptRegistosTroca({ saiu: 'acabou', entra: 'novo' }, { id: fbRow.produto_id }, selado);
   for (let n = 0; n < novas; n++) {
     for (const rg of regs) {
@@ -13597,10 +13608,7 @@ function renderRelatorioFino() {
   // 🛢️ Troca de barril: só o nº de trocas (o que sai está vazio, o que entra é novo).
   const trocaHtml = S.turnoCanEdit ? `<div style="border:1px solid #334155;border-radius:10px;padding:10px;margin-bottom:12px">
       <label style="${LB}">🛢️ Quantas vezes o barril foi trocado neste turno <span style="color:#64748b">(sai vazio, entra novo)</span></label>
-      <div style="display:flex;gap:8px">
-        <input type="number" id="tc-total" min="${r.trocas}" step="1" inputmode="numeric" value="${r.trocas}" style="${IN};flex:1">
-        <button type="button" class="btn btn-success" onclick="runAction(event, registarTrocaBarrilCampos)">Guardar</button>
-      </div>
+      <input type="number" id="tc-total" min="${r.trocas}" step="1" inputmode="numeric" value="${r.trocas}" onchange="runAction(event, registarTrocaBarrilCampos)" style="${IN}">
     </div>` : '';
   const dif = r.ok ? r.difKg : NaN;
   const cor = Math.abs(dif) < 0.1 ? '#86efac' : dif > 0 ? '#f87171' : '#fb923c';

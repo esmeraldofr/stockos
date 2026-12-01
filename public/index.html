@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-12-01-fino-encontrado">
+<html lang="pt" data-stockos-ui="2026-12-01-escala-registar">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -548,6 +548,9 @@ tr:hover .td-name .stock-prod-nome{color:#f1f5f9}
 .turno-junto #tab-movimentos,.turno-junto #tab-escala{margin-top:18px;padding-top:14px;border-top:2px dashed #334155}
 .turno-junto #tab-movimentos > .turno-full-entrar-wrap,.turno-junto #tab-escala > .turno-full-entrar-wrap{display:none}
 .turno-junto .turno-full-entrar-wrap button:last-child{display:none}
+.turno-junto #tab-escala > .card > .card-title,.turno-junto #tab-escala > .card > p,.turno-junto #tab-escala .escala-info{display:none}
+.turno-junto #tab-escala > .card{background:none;border:0;padding:0;box-shadow:none}
+.turno-junto #tab-escala .card.mt-16{margin-top:0}
 .turno-junto{display:flex;flex-direction:column}.turno-junto > #tab-caixa{order:1}.turno-junto > #tab-movimentos{order:2}.turno-junto > #tab-escala{order:3}
 body.turno-full .turno-tab-panel.active{position:fixed;left:0;right:0;bottom:0;top:var(--turno-full-top,0px);z-index:1300;background:#0f172a;overflow:auto;-webkit-overflow-scrolling:touch;padding:52px 12px calc(16px + env(safe-area-inset-bottom,0px));margin:0}
 body.turno-full{overflow:hidden}
@@ -7824,7 +7827,7 @@ async function renderPedidosBalcao(turnoId, canEdit, produtosParaPedido) {
     // Larguras de coluna partilhadas por TODAS as tabelas (categorias e
     // Total geral) — com table-layout:fixed as colunas alinham verticalmente
     // entre tabelas diferentes.
-    const colgroupHtml = '<colgroup><col style="width:22%"><col style="width:14%"><col style="width:11%"><col style="width:11%"><col style="width:11%"><col style="width:11%"><col style="width:9%"><col style="width:11%"></colgroup>';
+    const colgroupHtml = '<colgroup><col style="width:22%"><col style="width:14%"><col style="width:11%"><col style="width:11%"><col class="so-admin" style="width:11%"><col class="so-admin" style="width:11%"><col class="so-admin" style="width:9%"><col class="so-admin" style="width:11%"></colgroup>';
     const tableStyle = 'width:100%;min-width:820px;table-layout:fixed;border-collapse:collapse;font-size:13px';
     // Vendido segundo a folha de Stock (Encontrado + Entrada − Deixado),
     // para comparar com a quantidade dos pedidos. «—» se o produto não está
@@ -7887,11 +7890,11 @@ async function renderPedidosBalcao(turnoId, canEdit, produtosParaPedido) {
     };
     const difKz = (r) => { const v = valorVendidoKzR(r); return v == null ? null : v - r.valor; };
     const difCell = (d, fmtFn, estilo) => {
-      if (d == null) return `<td style="padding:5px 8px;text-align:right;${estilo}">${traco}</td>`;
+      if (d == null) return `<td class="so-admin" style="padding:5px 8px;text-align:right;${estilo}">${traco}</td>`;
       const zero = Math.abs(d) < 0.005;
       const cor = zero ? '#86efac' : (d > 0 ? '#f87171' : '#fb923c');
       const txt = zero ? '✓' : `${d > 0 ? '+' : '−'}${fmtFn(Math.abs(d))}`;
-      return `<td style="padding:5px 8px;text-align:right;color:${cor};font-variant-numeric:tabular-nums;${estilo}">${txt}</td>`;
+      return `<td class="so-admin" style="padding:5px 8px;text-align:right;color:${cor};font-variant-numeric:tabular-nums;${estilo}">${txt}</td>`;
     };
     const renderTabela = (byProd) => {
       const arr = [...byProd.values()].sort((a, b) => b.valor - a.valor);
@@ -7916,8 +7919,8 @@ async function renderPedidosBalcao(turnoId, canEdit, produtosParaPedido) {
           <td style="padding:5px 8px;text-align:right;color:#a5b4fc;font-variant-numeric:tabular-nums"><span style="color:#64748b;font-size:11px">${escapeHtml(unidadeStr)}</span> ${num2(r.qtd)}</td>
           <td style="padding:5px 8px;text-align:right;color:#4ade80;font-variant-numeric:tabular-nums">${fmt(r.valor)}</td>
           <td style="padding:5px 8px;text-align:right;color:#fbbf24;font-variant-numeric:tabular-nums">${pctTxt}${fmt(r.comissao)}</td>
-          <td style="padding:5px 8px;text-align:right;color:#e2e8f0;font-variant-numeric:tabular-nums;background:rgba(14,165,233,0.08);border-left:2px solid #0ea5e9"${finoInfo(r) ? ' title="Copos do Fino Barril: kg vendidos no barril ÷ kg por copo"' : ''}>${vendidoHtmlR(r)}</td>
-          <td style="padding:5px 8px;text-align:right;color:#86efac;font-variant-numeric:tabular-nums;background:rgba(14,165,233,0.08)">${valorVendidoKzR(r) != null ? fmt(valorVendidoKzR(r)) : traco}</td>
+          <td class="so-admin" style="padding:5px 8px;text-align:right;color:#e2e8f0;font-variant-numeric:tabular-nums;background:rgba(14,165,233,0.08);border-left:2px solid #0ea5e9"${finoInfo(r) ? ' title="Copos do Fino Barril: kg vendidos no barril ÷ kg por copo"' : ''}>${vendidoHtmlR(r)}</td>
+          <td class="so-admin" style="padding:5px 8px;text-align:right;color:#86efac;font-variant-numeric:tabular-nums;background:rgba(14,165,233,0.08)">${valorVendidoKzR(r) != null ? fmt(valorVendidoKzR(r)) : traco}</td>
           ${difCell(difQtd(r), num2, 'background:rgba(244,63,94,0.07);border-left:2px solid #f43f5e')}
           ${difCell(difKz(r), fmt, 'background:rgba(244,63,94,0.07)')}
         </tr>`;
@@ -7932,10 +7935,10 @@ async function renderPedidosBalcao(turnoId, canEdit, produtosParaPedido) {
                 <th style="text-align:right;padding:6px 8px;color:#94a3b8;font-size:11px;text-transform:uppercase;letter-spacing:.04em">Quantidade</th>
                 <th style="text-align:right;padding:6px 8px;color:#94a3b8;font-size:11px;text-transform:uppercase;letter-spacing:.04em">Valor</th>
                 <th style="text-align:right;padding:6px 8px;color:#94a3b8;font-size:11px;text-transform:uppercase;letter-spacing:.04em" title="Comissão potencial = subtotal × % do produto">Comissão</th>
-                <th style="text-align:right;padding:6px 8px;color:#7dd3fc;font-size:11px;text-transform:uppercase;letter-spacing:.04em;background:rgba(14,165,233,0.08);border-left:2px solid #0ea5e9" title="Vendido segundo a folha de Stock: Encontrado + Entrada − Deixado">Vendido <span style="font-weight:400;text-transform:none">(stock)</span></th>
-                <th style="text-align:right;padding:6px 8px;color:#7dd3fc;font-size:11px;text-transform:uppercase;letter-spacing:.04em;background:rgba(14,165,233,0.08)" title="Valor do vendido na folha de Stock: Vendido × preço do produto">Valor vendido</th>
-                <th style="text-align:right;padding:6px 8px;color:#fda4af;font-size:11px;text-transform:uppercase;letter-spacing:.04em;background:rgba(244,63,94,0.07);border-left:2px solid #f43f5e" title="Vendido (stock) − Quantidade (pedidos). + saiu mais stock do que os pedidos registaram; − o contrário. «—» quando as unidades não se comparam (copos vs kg).">Dif. qtd</th>
-                <th style="text-align:right;padding:6px 8px;color:#fda4af;font-size:11px;text-transform:uppercase;letter-spacing:.04em;background:rgba(244,63,94,0.07)" title="Valor vendido (stock) − Valor (pedidos)">Dif. valor</th>
+                <th class="so-admin" style="text-align:right;padding:6px 8px;color:#7dd3fc;font-size:11px;text-transform:uppercase;letter-spacing:.04em;background:rgba(14,165,233,0.08);border-left:2px solid #0ea5e9" title="Vendido segundo a folha de Stock: Encontrado + Entrada − Deixado">Vendido <span style="font-weight:400;text-transform:none">(stock)</span></th>
+                <th class="so-admin" style="text-align:right;padding:6px 8px;color:#7dd3fc;font-size:11px;text-transform:uppercase;letter-spacing:.04em;background:rgba(14,165,233,0.08)" title="Valor do vendido na folha de Stock: Vendido × preço do produto">Valor vendido</th>
+                <th class="so-admin" style="text-align:right;padding:6px 8px;color:#fda4af;font-size:11px;text-transform:uppercase;letter-spacing:.04em;background:rgba(244,63,94,0.07);border-left:2px solid #f43f5e" title="Vendido (stock) − Quantidade (pedidos). + saiu mais stock do que os pedidos registaram; − o contrário. «—» quando as unidades não se comparam (copos vs kg).">Dif. qtd</th>
+                <th class="so-admin" style="text-align:right;padding:6px 8px;color:#fda4af;font-size:11px;text-transform:uppercase;letter-spacing:.04em;background:rgba(244,63,94,0.07)" title="Valor vendido (stock) − Valor (pedidos)">Dif. valor</th>
               </tr>
             </thead>
             <tbody>${trs}</tbody>
@@ -7945,9 +7948,9 @@ async function renderPedidosBalcao(turnoId, canEdit, produtosParaPedido) {
                 <td style="padding:6px 8px;text-align:right;color:#a5b4fc;font-variant-numeric:tabular-nums;font-weight:700">${num2(totalQtd)}</td>
                 <td style="padding:6px 8px;text-align:right;color:#4ade80;font-variant-numeric:tabular-nums;font-weight:700">${fmt(totalKz)}</td>
                 <td style="padding:6px 8px;text-align:right;color:#fbbf24;font-variant-numeric:tabular-nums;font-weight:700">${fmt(totalCom)}</td>
-                <td style="background:rgba(14,165,233,0.08);border-left:2px solid #0ea5e9"></td>
-                <td style="padding:6px 8px;text-align:right;color:#86efac;font-variant-numeric:tabular-nums;font-weight:700;background:rgba(14,165,233,0.08)">${fmt(totalVendKz)}</td>
-                <td style="background:rgba(244,63,94,0.07);border-left:2px solid #f43f5e"></td>
+                <td class="so-admin" style="background:rgba(14,165,233,0.08);border-left:2px solid #0ea5e9"></td>
+                <td class="so-admin" style="padding:6px 8px;text-align:right;color:#86efac;font-variant-numeric:tabular-nums;font-weight:700;background:rgba(14,165,233,0.08)">${fmt(totalVendKz)}</td>
+                <td class="so-admin" style="background:rgba(244,63,94,0.07);border-left:2px solid #f43f5e"></td>
                 ${difCell(totalDifKz, fmt, 'font-weight:700;background:rgba(244,63,94,0.07)')}
               </tr>
             </tfoot>
@@ -7997,9 +8000,9 @@ async function renderPedidosBalcao(turnoId, canEdit, produtosParaPedido) {
                 <td style="padding:8px;text-align:right;color:#a5b4fc;font-variant-numeric:tabular-nums;font-weight:700"><span style="color:#64748b;font-size:11px">itens</span> ${num2(totalQtdGeral)}</td>
                 <td style="padding:8px;text-align:right;color:#4ade80;font-variant-numeric:tabular-nums;font-weight:700">${fmt(totalKzGeral)}</td>
                 <td style="padding:8px;text-align:right;color:#fbbf24;font-variant-numeric:tabular-nums;font-weight:700">${fmt(totalComGeral)}</td>
-                <td style="background:rgba(14,165,233,0.08);border-left:2px solid #0ea5e9"></td>
-                <td style="padding:8px;text-align:right;color:#86efac;font-variant-numeric:tabular-nums;font-weight:700;background:rgba(14,165,233,0.08)">${fmt(totalVendKzSemFino)}</td>
-                <td style="background:rgba(244,63,94,0.07);border-left:2px solid #f43f5e"></td>
+                <td class="so-admin" style="background:rgba(14,165,233,0.08);border-left:2px solid #0ea5e9"></td>
+                <td class="so-admin" style="padding:8px;text-align:right;color:#86efac;font-variant-numeric:tabular-nums;font-weight:700;background:rgba(14,165,233,0.08)">${fmt(totalVendKzSemFino)}</td>
+                <td class="so-admin" style="background:rgba(244,63,94,0.07);border-left:2px solid #f43f5e"></td>
                 ${difCell(totalDifKzSemFino, fmt, 'font-weight:700;background:rgba(244,63,94,0.07)')}
               </tr>` : ''}
               <tr style="border-top:${haFinoCalc ? '1px solid #334155' : '2px solid #334155'}">
@@ -8007,9 +8010,9 @@ async function renderPedidosBalcao(turnoId, canEdit, produtosParaPedido) {
                 <td style="padding:8px;text-align:right;color:#a5b4fc;font-variant-numeric:tabular-nums;font-weight:700"><span style="color:#64748b;font-size:11px">itens</span> ${num2(totalQtdGeral)}</td>
                 <td style="padding:8px;text-align:right;color:#4ade80;font-variant-numeric:tabular-nums;font-weight:700">${fmt(totalKzGeral)}</td>
                 <td style="padding:8px;text-align:right;color:#fbbf24;font-variant-numeric:tabular-nums;font-weight:700">${fmt(totalComGeral)}</td>
-                <td style="background:rgba(14,165,233,0.08);border-left:2px solid #0ea5e9"></td>
-                <td style="padding:8px;text-align:right;color:#86efac;font-variant-numeric:tabular-nums;font-weight:700;background:rgba(14,165,233,0.08)">${fmt(totalVendKzGeral)}</td>
-                <td style="background:rgba(244,63,94,0.07);border-left:2px solid #f43f5e"></td>
+                <td class="so-admin" style="background:rgba(14,165,233,0.08);border-left:2px solid #0ea5e9"></td>
+                <td class="so-admin" style="padding:8px;text-align:right;color:#86efac;font-variant-numeric:tabular-nums;font-weight:700;background:rgba(14,165,233,0.08)">${fmt(totalVendKzGeral)}</td>
+                <td class="so-admin" style="background:rgba(244,63,94,0.07);border-left:2px solid #f43f5e"></td>
                 ${difCell(totalDifKzGeral, fmt, 'font-weight:700;background:rgba(244,63,94,0.07)')}
               </tr>
             </tbody>
@@ -8457,6 +8460,11 @@ async function renderPedidosBalcao(turnoId, canEdit, produtosParaPedido) {
     resumoMount.innerHTML = semDados
       ? '<span style="color:#64748b">Ainda não há pedidos neste turno.</span>'
       : resumoProdutosHtml + resumoComissoesHtml;
+    // Vendido (stock), Valor vendido, Dif. qtd e Dif. valor: só o admin vê.
+    if (!(S.user && S.user.role === 'admin')) {
+      resumoMount.querySelectorAll('.so-admin').forEach((el) => el.remove());
+      resumoMount.querySelectorAll('table').forEach((tb) => { tb.style.minWidth = '0'; });
+    }
   }
   try { renderRelatorioFino(); } catch (_) {}
   // Aba "⚠️ Diferenças": bloco Validação — diferenças detectadas.
@@ -14345,6 +14353,7 @@ async function loadEscalaTurno() {
       </div>` : '';
 
     el.innerHTML = `
+      <div class="escala-info">
       ${info}
       <div class="card-title" style="margin-bottom:6px">📅 Escalados</div>
       ${escaladosHtml}
@@ -14353,6 +14362,7 @@ async function loadEscalaTurno() {
         ${reaisHtml}
       </div>
       ${alertaHtml}
+      </div>
       ${addForm}
     `;
     if (canEdit) {

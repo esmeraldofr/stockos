@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-12-01-troca-numero">
+<html lang="pt" data-stockos-ui="2026-12-01-outros-vendaveis">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -548,6 +548,9 @@ tr:hover .td-name .stock-prod-nome{color:#f1f5f9}
 .turno-junto #tab-movimentos,.turno-junto #tab-escala{margin-top:18px;padding-top:14px;border-top:2px dashed #334155}
 .turno-junto #tab-movimentos > .turno-full-entrar-wrap,.turno-junto #tab-escala > .turno-full-entrar-wrap{display:none}
 .turno-junto .turno-full-entrar-wrap button:last-child{display:none}
+.turno-junto #tab-escala > .card > .card-title,.turno-junto #tab-escala > .card > p,.turno-junto #tab-escala .escala-info{display:none}
+.turno-junto #tab-escala > .card{background:none;border:0;padding:0;box-shadow:none}
+.turno-junto #tab-escala .card.mt-16{margin-top:0}
 .turno-junto{display:flex;flex-direction:column}.turno-junto > #tab-caixa{order:1}.turno-junto > #tab-movimentos{order:2}.turno-junto > #tab-escala{order:3}
 body.turno-full .turno-tab-panel.active{position:fixed;left:0;right:0;bottom:0;top:var(--turno-full-top,0px);z-index:1300;background:#0f172a;overflow:auto;-webkit-overflow-scrolling:touch;padding:52px 12px calc(16px + env(safe-area-inset-bottom,0px));margin:0}
 body.turno-full{overflow:hidden}
@@ -3224,6 +3227,12 @@ let bebidaProdPrecos = {}; // { produto_id: preco } para calcular total
 let bebidaCopoProdIds = []; // bebidas vendidas por copo (stock em kg)
 let bebidaCopoCfg = {}; // id -> { kgPorCopo, preco, qtdPacote, precoPacote }
 let avulsoProdIds = []; // ids dos ingredientes com venda_avulso=true
+/** Vende-se ao balcão fora de Menu/Bebidas: «venda avulso» ou produto de
+ *  Outros marcado «Vende-se ao cliente» (ex.: Heineken lata, Vinho Taça). */
+function vendeAvulsoBalcao(p) {
+  if (!p || p.categoria === 'menu' || p.categoria === 'bebida' || isFinoBarrilNome(p.nome)) return false;
+  return !!p.venda_avulso || (p.vendavel === true && p.categoria !== 'ingredientes');
+}
 let vendasProdPrecos = {}; // { produto_id: preco } para todos os produtos de vendas
 /** Nome a partir do catálogo (evita «Produto uuid» quando stock e vendas diferem no id). */
 let vendasProdNomes = {};
@@ -3811,7 +3820,7 @@ async function loadTurno() {
             + `<div style="font-size:11px;color:#94a3b8;margin-top:6px">📷 ${rotulo} <strong style="color:#cbd5e1">ao sair</strong> (fim do turno)</div><div class="fotos-anexos" data-chave="${pref}-sai:${turno.id}" data-canedit="${ed}"></div>`;
         };
         const fbBtnHtml = isFinoBarrilNome(s.produto_nome)
-          ? `<button type="button" class="btn btn-ghost btn-sm" style="margin-top:6px;font-size:11px" onclick="runAction(event, abrirCalculadoraCopos)">🧮 Calcular copos</button> <button type="button" class="btn btn-ghost btn-sm" style="margin-top:6px;font-size:11px" onclick="runAction(event, abrirCalculadoraBalcao)">🧾 Cálculo do Fino</button>` + fotosEntSai('barril', 'Peso do barril')
+          ? fotosEntSai('barril', 'Peso do barril')
           : ehSelado ? fotosEntSai('selado', 'Barris selados')
           : '';
         return `
@@ -4061,9 +4070,14 @@ async function loadTurno() {
     // pode mostrar, com o botão «⋯ Mais» (preferência guardada no aparelho).
     const isAdminAbas = !!(S.user && S.user.role === 'admin');
     const abasOcultasOn = isAdminAbas && abasOcultasVisiveis();
-    const abasOcultas = turnoFechado ? ['caixas','diferencas','vendas','registos'] : ['caixas','diferencas'];
-    const allowedTabs = ['pedidos','stock','validacao','caixa','movimentos','escala','junto'].concat(turnoFechado ? [] : ['preencher']).concat(abasOcultasOn ? abasOcultas : []);
-    const activeTab = allowedTabs.includes(S.turnoTab) ? S.turnoTab : 'stock';
+    // Visíveis: Pedidos ao balcão e «Caixa · Entradas · Escala». As restantes
+    // (Stock, Validação, Caixa, Entradas e Saídas, Escala, Preencher…) ficam
+    // ocultas — os painéis continuam no DOM; o admin vê-as em «⋯ Mais».
+    const abasOcultas = ['stock', 'validacao', 'caixa', 'movimentos', 'escala'].concat(turnoFechado ? [] : ['preencher'])
+      .concat(turnoFechado ? ['caixas','diferencas','vendas','registos'] : ['caixas','diferencas']);
+    const allowedTabs = ['pedidos','junto'].concat(abasOcultasOn ? abasOcultas : []);
+    const activeTab = allowedTabs.includes(S.turnoTab) ? S.turnoTab : 'junto';
+    S.turnoTab = activeTab;
     const tabCls = (k) => 'turno-tab' + (activeTab === k ? ' active' : '');
     // «junto»: Caixa, Entradas e Saídas e Escala visíveis na mesma aba.
     const JUNTO = ['caixa', 'movimentos', 'escala'];
@@ -4073,13 +4087,7 @@ async function loadTurno() {
       <div id="turno-checklist-bar"></div>
       <div class="turno-tabs">
           <button type="button" class="${tabCls('pedidos')}" data-turno-tab="pedidos" onclick="runAction(event, async (ev) => { await switchTurnoTab('pedidos', ev.currentTarget); })">🧾 Pedidos ao balcão</button>
-          <button type="button" class="${tabCls('stock')}" data-turno-tab="stock" onclick="runAction(event, async (ev) => { await switchTurnoTab('stock', ev.currentTarget); })">📊 Stock</button>
-          <button type="button" class="${tabCls('validacao')}" data-turno-tab="validacao" onclick="runAction(event, async (ev) => { await switchTurnoTab('validacao', ev.currentTarget); })">🧪 Validação</button>
-          <button type="button" class="${tabCls('caixa')}" data-turno-tab="caixa" onclick="runAction(event, async (ev) => { await switchTurnoTab('caixa', ev.currentTarget); })">💰 Caixa</button>
-          <button type="button" class="${tabCls('movimentos')}" data-turno-tab="movimentos" onclick="runAction(event, async (ev) => { await switchTurnoTab('movimentos', ev.currentTarget); })">🔄 Entradas e Saídas</button>
-          <button type="button" class="${tabCls('escala')}" data-turno-tab="escala" onclick="runAction(event, async (ev) => { await switchTurnoTab('escala', ev.currentTarget); })">👥 Escala</button>
           <button type="button" class="${tabCls('junto')}" data-turno-tab="junto" title="Caixa, Entradas e Saídas e Escala na mesma aba" onclick="runAction(event, async (ev) => { await switchTurnoTab('junto', ev.currentTarget); })">🗂️ Caixa · Entradas · Escala</button>
-          ${turnoFechado ? '' : `<button type="button" class="${tabCls('preencher')}" data-turno-tab="preencher" onclick="runAction(event, async (ev) => { await switchTurnoTab('preencher', ev.currentTarget); })">📝 Preencher turno</button>`}
           ${abasOcultasOn ? abasOcultasBotoesHtml(abasOcultas, tabCls) : ''}
           ${isAdminAbas ? `<button type="button" class="turno-tab" style="margin-left:auto;color:#a78bfa" title="Mostrar/esconder as abas ocultas (só admin)" onclick="alternarAbasOcultas()">${abasOcultasOn ? '✕ Menos' : '⋯ Mais'}</button>` : ''}
       </div>
@@ -7825,7 +7833,7 @@ async function renderPedidosBalcao(turnoId, canEdit, produtosParaPedido) {
     // Larguras de coluna partilhadas por TODAS as tabelas (categorias e
     // Total geral) — com table-layout:fixed as colunas alinham verticalmente
     // entre tabelas diferentes.
-    const colgroupHtml = '<colgroup><col style="width:22%"><col style="width:14%"><col style="width:11%"><col style="width:11%"><col style="width:11%"><col style="width:11%"><col style="width:9%"><col style="width:11%"></colgroup>';
+    const colgroupHtml = '<colgroup><col style="width:22%"><col style="width:14%"><col style="width:11%"><col style="width:11%"><col class="so-admin" style="width:11%"><col class="so-admin" style="width:11%"><col class="so-admin" style="width:9%"><col class="so-admin" style="width:11%"></colgroup>';
     const tableStyle = 'width:100%;min-width:820px;table-layout:fixed;border-collapse:collapse;font-size:13px';
     // Vendido segundo a folha de Stock (Encontrado + Entrada − Deixado),
     // para comparar com a quantidade dos pedidos. «—» se o produto não está
@@ -7888,11 +7896,11 @@ async function renderPedidosBalcao(turnoId, canEdit, produtosParaPedido) {
     };
     const difKz = (r) => { const v = valorVendidoKzR(r); return v == null ? null : v - r.valor; };
     const difCell = (d, fmtFn, estilo) => {
-      if (d == null) return `<td style="padding:5px 8px;text-align:right;${estilo}">${traco}</td>`;
+      if (d == null) return `<td class="so-admin" style="padding:5px 8px;text-align:right;${estilo}">${traco}</td>`;
       const zero = Math.abs(d) < 0.005;
       const cor = zero ? '#86efac' : (d > 0 ? '#f87171' : '#fb923c');
       const txt = zero ? '✓' : `${d > 0 ? '+' : '−'}${fmtFn(Math.abs(d))}`;
-      return `<td style="padding:5px 8px;text-align:right;color:${cor};font-variant-numeric:tabular-nums;${estilo}">${txt}</td>`;
+      return `<td class="so-admin" style="padding:5px 8px;text-align:right;color:${cor};font-variant-numeric:tabular-nums;${estilo}">${txt}</td>`;
     };
     const renderTabela = (byProd) => {
       const arr = [...byProd.values()].sort((a, b) => b.valor - a.valor);
@@ -7917,8 +7925,8 @@ async function renderPedidosBalcao(turnoId, canEdit, produtosParaPedido) {
           <td style="padding:5px 8px;text-align:right;color:#a5b4fc;font-variant-numeric:tabular-nums"><span style="color:#64748b;font-size:11px">${escapeHtml(unidadeStr)}</span> ${num2(r.qtd)}</td>
           <td style="padding:5px 8px;text-align:right;color:#4ade80;font-variant-numeric:tabular-nums">${fmt(r.valor)}</td>
           <td style="padding:5px 8px;text-align:right;color:#fbbf24;font-variant-numeric:tabular-nums">${pctTxt}${fmt(r.comissao)}</td>
-          <td style="padding:5px 8px;text-align:right;color:#e2e8f0;font-variant-numeric:tabular-nums;background:rgba(14,165,233,0.08);border-left:2px solid #0ea5e9"${finoInfo(r) ? ' title="Copos do Fino Barril: kg vendidos no barril ÷ kg por copo"' : ''}>${vendidoHtmlR(r)}</td>
-          <td style="padding:5px 8px;text-align:right;color:#86efac;font-variant-numeric:tabular-nums;background:rgba(14,165,233,0.08)">${valorVendidoKzR(r) != null ? fmt(valorVendidoKzR(r)) : traco}</td>
+          <td class="so-admin" style="padding:5px 8px;text-align:right;color:#e2e8f0;font-variant-numeric:tabular-nums;background:rgba(14,165,233,0.08);border-left:2px solid #0ea5e9"${finoInfo(r) ? ' title="Copos do Fino Barril: kg vendidos no barril ÷ kg por copo"' : ''}>${vendidoHtmlR(r)}</td>
+          <td class="so-admin" style="padding:5px 8px;text-align:right;color:#86efac;font-variant-numeric:tabular-nums;background:rgba(14,165,233,0.08)">${valorVendidoKzR(r) != null ? fmt(valorVendidoKzR(r)) : traco}</td>
           ${difCell(difQtd(r), num2, 'background:rgba(244,63,94,0.07);border-left:2px solid #f43f5e')}
           ${difCell(difKz(r), fmt, 'background:rgba(244,63,94,0.07)')}
         </tr>`;
@@ -7933,10 +7941,10 @@ async function renderPedidosBalcao(turnoId, canEdit, produtosParaPedido) {
                 <th style="text-align:right;padding:6px 8px;color:#94a3b8;font-size:11px;text-transform:uppercase;letter-spacing:.04em">Quantidade</th>
                 <th style="text-align:right;padding:6px 8px;color:#94a3b8;font-size:11px;text-transform:uppercase;letter-spacing:.04em">Valor</th>
                 <th style="text-align:right;padding:6px 8px;color:#94a3b8;font-size:11px;text-transform:uppercase;letter-spacing:.04em" title="Comissão potencial = subtotal × % do produto">Comissão</th>
-                <th style="text-align:right;padding:6px 8px;color:#7dd3fc;font-size:11px;text-transform:uppercase;letter-spacing:.04em;background:rgba(14,165,233,0.08);border-left:2px solid #0ea5e9" title="Vendido segundo a folha de Stock: Encontrado + Entrada − Deixado">Vendido <span style="font-weight:400;text-transform:none">(stock)</span></th>
-                <th style="text-align:right;padding:6px 8px;color:#7dd3fc;font-size:11px;text-transform:uppercase;letter-spacing:.04em;background:rgba(14,165,233,0.08)" title="Valor do vendido na folha de Stock: Vendido × preço do produto">Valor vendido</th>
-                <th style="text-align:right;padding:6px 8px;color:#fda4af;font-size:11px;text-transform:uppercase;letter-spacing:.04em;background:rgba(244,63,94,0.07);border-left:2px solid #f43f5e" title="Vendido (stock) − Quantidade (pedidos). + saiu mais stock do que os pedidos registaram; − o contrário. «—» quando as unidades não se comparam (copos vs kg).">Dif. qtd</th>
-                <th style="text-align:right;padding:6px 8px;color:#fda4af;font-size:11px;text-transform:uppercase;letter-spacing:.04em;background:rgba(244,63,94,0.07)" title="Valor vendido (stock) − Valor (pedidos)">Dif. valor</th>
+                <th class="so-admin" style="text-align:right;padding:6px 8px;color:#7dd3fc;font-size:11px;text-transform:uppercase;letter-spacing:.04em;background:rgba(14,165,233,0.08);border-left:2px solid #0ea5e9" title="Vendido segundo a folha de Stock: Encontrado + Entrada − Deixado">Vendido <span style="font-weight:400;text-transform:none">(stock)</span></th>
+                <th class="so-admin" style="text-align:right;padding:6px 8px;color:#7dd3fc;font-size:11px;text-transform:uppercase;letter-spacing:.04em;background:rgba(14,165,233,0.08)" title="Valor do vendido na folha de Stock: Vendido × preço do produto">Valor vendido</th>
+                <th class="so-admin" style="text-align:right;padding:6px 8px;color:#fda4af;font-size:11px;text-transform:uppercase;letter-spacing:.04em;background:rgba(244,63,94,0.07);border-left:2px solid #f43f5e" title="Vendido (stock) − Quantidade (pedidos). + saiu mais stock do que os pedidos registaram; − o contrário. «—» quando as unidades não se comparam (copos vs kg).">Dif. qtd</th>
+                <th class="so-admin" style="text-align:right;padding:6px 8px;color:#fda4af;font-size:11px;text-transform:uppercase;letter-spacing:.04em;background:rgba(244,63,94,0.07)" title="Valor vendido (stock) − Valor (pedidos)">Dif. valor</th>
               </tr>
             </thead>
             <tbody>${trs}</tbody>
@@ -7946,9 +7954,9 @@ async function renderPedidosBalcao(turnoId, canEdit, produtosParaPedido) {
                 <td style="padding:6px 8px;text-align:right;color:#a5b4fc;font-variant-numeric:tabular-nums;font-weight:700">${num2(totalQtd)}</td>
                 <td style="padding:6px 8px;text-align:right;color:#4ade80;font-variant-numeric:tabular-nums;font-weight:700">${fmt(totalKz)}</td>
                 <td style="padding:6px 8px;text-align:right;color:#fbbf24;font-variant-numeric:tabular-nums;font-weight:700">${fmt(totalCom)}</td>
-                <td style="background:rgba(14,165,233,0.08);border-left:2px solid #0ea5e9"></td>
-                <td style="padding:6px 8px;text-align:right;color:#86efac;font-variant-numeric:tabular-nums;font-weight:700;background:rgba(14,165,233,0.08)">${fmt(totalVendKz)}</td>
-                <td style="background:rgba(244,63,94,0.07);border-left:2px solid #f43f5e"></td>
+                <td class="so-admin" style="background:rgba(14,165,233,0.08);border-left:2px solid #0ea5e9"></td>
+                <td class="so-admin" style="padding:6px 8px;text-align:right;color:#86efac;font-variant-numeric:tabular-nums;font-weight:700;background:rgba(14,165,233,0.08)">${fmt(totalVendKz)}</td>
+                <td class="so-admin" style="background:rgba(244,63,94,0.07);border-left:2px solid #f43f5e"></td>
                 ${difCell(totalDifKz, fmt, 'font-weight:700;background:rgba(244,63,94,0.07)')}
               </tr>
             </tfoot>
@@ -7998,9 +8006,9 @@ async function renderPedidosBalcao(turnoId, canEdit, produtosParaPedido) {
                 <td style="padding:8px;text-align:right;color:#a5b4fc;font-variant-numeric:tabular-nums;font-weight:700"><span style="color:#64748b;font-size:11px">itens</span> ${num2(totalQtdGeral)}</td>
                 <td style="padding:8px;text-align:right;color:#4ade80;font-variant-numeric:tabular-nums;font-weight:700">${fmt(totalKzGeral)}</td>
                 <td style="padding:8px;text-align:right;color:#fbbf24;font-variant-numeric:tabular-nums;font-weight:700">${fmt(totalComGeral)}</td>
-                <td style="background:rgba(14,165,233,0.08);border-left:2px solid #0ea5e9"></td>
-                <td style="padding:8px;text-align:right;color:#86efac;font-variant-numeric:tabular-nums;font-weight:700;background:rgba(14,165,233,0.08)">${fmt(totalVendKzSemFino)}</td>
-                <td style="background:rgba(244,63,94,0.07);border-left:2px solid #f43f5e"></td>
+                <td class="so-admin" style="background:rgba(14,165,233,0.08);border-left:2px solid #0ea5e9"></td>
+                <td class="so-admin" style="padding:8px;text-align:right;color:#86efac;font-variant-numeric:tabular-nums;font-weight:700;background:rgba(14,165,233,0.08)">${fmt(totalVendKzSemFino)}</td>
+                <td class="so-admin" style="background:rgba(244,63,94,0.07);border-left:2px solid #f43f5e"></td>
                 ${difCell(totalDifKzSemFino, fmt, 'font-weight:700;background:rgba(244,63,94,0.07)')}
               </tr>` : ''}
               <tr style="border-top:${haFinoCalc ? '1px solid #334155' : '2px solid #334155'}">
@@ -8008,9 +8016,9 @@ async function renderPedidosBalcao(turnoId, canEdit, produtosParaPedido) {
                 <td style="padding:8px;text-align:right;color:#a5b4fc;font-variant-numeric:tabular-nums;font-weight:700"><span style="color:#64748b;font-size:11px">itens</span> ${num2(totalQtdGeral)}</td>
                 <td style="padding:8px;text-align:right;color:#4ade80;font-variant-numeric:tabular-nums;font-weight:700">${fmt(totalKzGeral)}</td>
                 <td style="padding:8px;text-align:right;color:#fbbf24;font-variant-numeric:tabular-nums;font-weight:700">${fmt(totalComGeral)}</td>
-                <td style="background:rgba(14,165,233,0.08);border-left:2px solid #0ea5e9"></td>
-                <td style="padding:8px;text-align:right;color:#86efac;font-variant-numeric:tabular-nums;font-weight:700;background:rgba(14,165,233,0.08)">${fmt(totalVendKzGeral)}</td>
-                <td style="background:rgba(244,63,94,0.07);border-left:2px solid #f43f5e"></td>
+                <td class="so-admin" style="background:rgba(14,165,233,0.08);border-left:2px solid #0ea5e9"></td>
+                <td class="so-admin" style="padding:8px;text-align:right;color:#86efac;font-variant-numeric:tabular-nums;font-weight:700;background:rgba(14,165,233,0.08)">${fmt(totalVendKzGeral)}</td>
+                <td class="so-admin" style="background:rgba(244,63,94,0.07);border-left:2px solid #f43f5e"></td>
                 ${difCell(totalDifKzGeral, fmt, 'font-weight:700;background:rgba(244,63,94,0.07)')}
               </tr>
             </tbody>
@@ -8196,7 +8204,7 @@ async function renderPedidosBalcao(turnoId, canEdit, produtosParaPedido) {
       : '';
     const regraNota = `<div style="margin-top:6px;font-size:10px;color:#64748b;line-height:1.4">Regra: promotores que estão a <strong style="color:#cbd5e1">trabalhar no turno</strong> (escalados + clock-in à hora do pedido) recebem <strong style="color:#fb923c">metade</strong> da comissão; a outra metade fica para a casa. Marcado com <span style="color:#fb923c;font-weight:700">½</span>.</div>`;
     return `
-      <div class="pedidos-balcao-lista-turno" style="border-top:0;padding-top:0;margin-top:14px">
+      <div class="pedidos-balcao-lista-turno" style="display:none;border-top:0;padding-top:0;margin-top:14px" data-escondido="comissoes-turno">
         <div style="font-size:0.75rem;font-weight:600;color:#64748b;text-transform:uppercase;letter-spacing:.05em;margin:0 0 8px">🪙 Comissões do turno</div>
         ${tabela}
         ${avisoBloqueioHtml}
@@ -8458,6 +8466,11 @@ async function renderPedidosBalcao(turnoId, canEdit, produtosParaPedido) {
     resumoMount.innerHTML = semDados
       ? '<span style="color:#64748b">Ainda não há pedidos neste turno.</span>'
       : resumoProdutosHtml + resumoComissoesHtml;
+    // Vendido (stock), Valor vendido, Dif. qtd e Dif. valor: só o admin vê.
+    if (!(S.user && S.user.role === 'admin')) {
+      resumoMount.querySelectorAll('.so-admin').forEach((el) => el.remove());
+      resumoMount.querySelectorAll('table').forEach((tb) => { tb.style.minWidth = '0'; });
+    }
   }
   try { renderRelatorioFino(); } catch (_) {}
   // Aba "⚠️ Diferenças": bloco Validação — diferenças detectadas.
@@ -8617,7 +8630,7 @@ async function loadVendasMenu(turnoId, canEdit, opts) {
     });
     const menuProds   = prods.filter(p => p.categoria === 'menu');
     const bebidaProds = prods.filter(p => p.categoria === 'bebida').filter((p) => !isFinoBarrilNome(p.nome));
-    const avulsoProds = prods.filter(p => p.venda_avulso && p.categoria !== 'menu' && p.categoria !== 'bebida');
+    const avulsoProds = prods.filter((p) => vendeAvulsoBalcao(p));
     vendasProdNomes = {};
     prods.forEach((p) => {
       const id = prodIdKey(p.id);
@@ -9906,7 +9919,7 @@ function computeIrregularidadesSnapshot(turno, vendasRows, produtos, receitas, d
   });
   const menuProds = produtos.filter((p) => p.categoria === 'menu');
   const bebidaProds = produtos.filter((p) => p.categoria === 'bebida').filter((p) => !isFinoBarrilNome(p.nome));
-  const avulsoProds = produtos.filter((p) => p.venda_avulso && p.categoria !== 'menu' && p.categoria !== 'bebida');
+  const avulsoProds = produtos.filter((p) => vendeAvulsoBalcao(p));
   const menuProdIdsL = menuProds.map((p) => p.id);
   const avulsoProdIdsL = avulsoProds.map((p) => p.id);
   const vendasProdPrecosL = {};
@@ -10161,7 +10174,7 @@ function encontradosBannerHtml(turno, fechado, canEdit, isAdmin) {
 
 /** Abas ocultas do turno (só admin, com «⋯ Mais»). */
 const ABAS_OCULTAS_KEY = 'stockos.abasOcultasVisiveis';
-const ABAS_OCULTAS_ROTULO = { caixas: '🏬 Armazém', diferencas: '⚠️ Diferenças', escala: '👥 Escala', vendas: '🍽️ Vendas', registos: '📦 Registos' };
+const ABAS_OCULTAS_ROTULO = { stock: '📊 Stock', validacao: '🧪 Validação', caixa: '💰 Caixa', movimentos: '🔄 Entradas e Saídas', escala: '👥 Escala', preencher: '📝 Preencher turno', caixas: '🏬 Armazém', diferencas: '⚠️ Diferenças', vendas: '🍽️ Vendas', registos: '📦 Registos' };
 function abasOcultasVisiveis() {
   try { return localStorage.getItem(ABAS_OCULTAS_KEY) === '1'; } catch (_) { return false; }
 }
@@ -10171,7 +10184,7 @@ function abasOcultasBotoesHtml(abas, tabCls) {
 async function alternarAbasOcultas() {
   const on = !abasOcultasVisiveis();
   try { localStorage.setItem(ABAS_OCULTAS_KEY, on ? '1' : '0'); } catch (_) {}
-  if (!on && ['caixas', 'diferencas', 'vendas', 'registos'].includes(S.turnoTab)) S.turnoTab = 'stock';
+  if (!on && !['pedidos', 'junto'].includes(S.turnoTab)) S.turnoTab = 'junto';
   await loadTurno();
 }
 
@@ -11416,7 +11429,7 @@ async function dadosFichaTurno() {
     data: t ? String(S.date || t.data).slice(0, 10) : '',
     turno: t ? turnoLabel(t.nome).replace(/^[^\p{L}]+/u, '') : '',
     pessoas: (Array.isArray(pessoas) ? pessoas : []).map((p) => p.nome),
-    venda: lista.filter((p) => p.categoria === 'menu' || (p.categoria === 'bebida' && !isFinoBarrilNome(p.nome)) || p.venda_avulso)
+    venda: lista.filter((p) => p.categoria === 'menu' || (p.categoria === 'bebida' && !isFinoBarrilNome(p.nome)) || vendeAvulsoBalcao(p))
       .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt')),
     // Produtos da folha de Stock do turno, por categoria (para a secção 4).
     folha: ((t && t.stock) || []).map((r) => ({ nome: r.produto_nome, categoria: r.categoria || 'outro',
@@ -11789,11 +11802,13 @@ function garantirBotoesEcraInteiro() {
     if (p.querySelector(':scope > .turno-full-entrar-wrap')) return;
     const w = document.createElement('div');
     w.className = 'turno-full-entrar-wrap';
-    w.innerHTML = '<button type="button" class="btn btn-ghost btn-sm" title="Exportar o turno para Excel: Validação do stock, Produtos vendidos, Caixa, Movimentos do turno e Observações" onclick="runAction(event, exportarTurnoExcel)" style="margin-right:6px">📥 Excel</button>'
+    // Excel, Folha A4, Ficha em branco e Preços: só o admin.
+    const adm = !!(S.user && S.user.role === 'admin');
+    w.innerHTML = (adm ? '<button type="button" class="btn btn-ghost btn-sm" title="Exportar o turno para Excel: Validação do stock, Produtos vendidos, Caixa, Movimentos do turno e Observações" onclick="runAction(event, exportarTurnoExcel)" style="margin-right:6px">📥 Excel</button>' : '')
       + '<button type="button" class="btn btn-ghost btn-sm" title="Imprimir talão: Validação do stock, Produtos vendidos, Caixa, Movimentos do turno e Observações" onclick="runAction(event, abrirTalaoTurno)" style="margin-right:6px">🖨️ Talão</button>'
-      + '<button type="button" class="btn btn-ghost btn-sm" title="Relatório do turno numa folha A4 (impressora normal), em ecrã inteiro" onclick="runAction(event, abrirFolhaA4Turno)" style="margin-right:6px">📄 Folha A4</button>'
-      + '<button type="button" class="btn btn-ghost btn-sm" title="Ficha em branco para preencher à mão (imprimir, PDF ou Excel)" onclick="runAction(event, abrirFichaManual)" style="margin-right:6px">🗒️ Ficha em branco</button>'
-      + (['admin', 'gestor'].includes(S.user && S.user.role) ? '<button type="button" class="btn btn-ghost btn-sm" title="Preços em vigor neste turno — alterar a partir deste turno" onclick="runAction(event, abrirPrecosTurno)" style="margin-right:6px">💲 Preços</button>' : '')
+      + (adm ? '<button type="button" class="btn btn-ghost btn-sm" title="Relatório do turno numa folha A4 (impressora normal), em ecrã inteiro" onclick="runAction(event, abrirFolhaA4Turno)" style="margin-right:6px">📄 Folha A4</button>'
+        + '<button type="button" class="btn btn-ghost btn-sm" title="Ficha em branco para preencher à mão (imprimir, PDF ou Excel)" onclick="runAction(event, abrirFichaManual)" style="margin-right:6px">🗒️ Ficha em branco</button>'
+        + '<button type="button" class="btn btn-ghost btn-sm" title="Preços em vigor neste turno — alterar a partir deste turno" onclick="runAction(event, abrirPrecosTurno)" style="margin-right:6px">💲 Preços</button>' : '')
       + '<button type="button" class="btn btn-ghost btn-sm" title="Mostrar o conteúdo desta aba em ecrã inteiro" onclick="alternarTurnoEcraInteiro(true)">⛶ Ecrã inteiro</button>';
     p.insertBefore(w, p.firstChild);
   });
@@ -12306,7 +12321,7 @@ let PT = null;
 function ptChave() { return `${PT_DRAFT_KEY}:${lojaAtivaId()}:${PT.data}:${PT.nome}`; }
 function ptGuardarRascunho() {
   if (!PT || !PT.data || !PT.nome) return;
-  const r = { equipa: PT.equipa, pedidos: PT.pedidos, trocas: PT.trocas, trocasTotal: PT.trocasTotal, finoDeixado: PT.finoDeixado, finoDesp: PT.finoDesp, finoCopos: PT.finoCopos, finoValor: PT.finoValor, stockMovs: PT.stockMovs, dinheiroMovs: PT.dinheiroMovs,
+  const r = { equipa: PT.equipa, pedidos: PT.pedidos, trocas: PT.trocas, trocasTotal: PT.trocasTotal, finoDeixado: PT.finoDeixado, finoEnc: PT.finoEnc, finoDesp: PT.finoDesp, finoCopos: PT.finoCopos, finoValor: PT.finoValor, stockMovs: PT.stockMovs, dinheiroMovs: PT.dinheiroMovs,
     caixa: PT.caixa, notas: PT.notas, notasAdmin: PT.notasAdmin, done: PT.done, mexeu: PT.mexeu };
   try { localStorage.setItem(ptChave(), JSON.stringify(r)); } catch (_) {}
 }
@@ -12354,7 +12369,7 @@ async function abrirPreencherTurno(opts) {
 
 /** Turno da data/nome escolhidos (se já existe) + rascunho guardado. */
 async function ptCarregarTurno() {
-  PT.turno = null; PT.existentes = null; PT.turnoFull = null; PT.finoDeixado = ''; PT.finoDesp = ''; PT.finoCopos = ''; PT.finoValor = '';
+  PT.turno = null; PT.existentes = null; PT.turnoFull = null; PT.finoDeixado = ''; PT.finoEnc = ''; PT.finoDesp = ''; PT.finoCopos = ''; PT.finoValor = '';
   PT.equipa = []; PT.pedidos = []; PT.trocas = []; PT.trocasTotal = ''; PT.stockMovs = []; PT.dinheiroMovs = [];
   PT.caixa = { tpa: '', transf: '', din: '' }; PT.notas = ''; PT.notasAdmin = ''; PT.done = {}; PT.mexeu = {}; PT.tpaFoto = null; PT.ok = false; PT.msg = '';
   if (!PT.data || !PT.nome) return;
@@ -12382,6 +12397,7 @@ async function ptCarregarTurno() {
     if (fbRow && fbRow.deixado != null && fbRow.deixado !== '') PT.finoDeixado = String(parseFloat(fbRow.deixado));
     const fc = await api('GET', `/turnos/${t.id}/fino-calc`).catch(() => ({}));
     if (fc && parseFloat(fc.desperdicio) > 0) PT.finoDesp = String(parseFloat(fc.desperdicio));
+    if (fc && fc.encontrado != null) PT.finoEnc = String(fc.encontrado);
     if (fc && fc.copos_manual != null) PT.finoCopos = String(fc.copos_manual);
     if (fc && fc.valor_manual != null) PT.finoValor = String(fc.valor_manual);
   }
@@ -12398,13 +12414,14 @@ async function ptCarregarTurno() {
     if (PT.mexeu.notasAdmin) PT.notasAdmin = r.notasAdmin || '';
     if (PT.mexeu.finoDeix) PT.finoDeixado = r.finoDeixado ?? '';
     if (PT.mexeu.finoDesp) PT.finoDesp = r.finoDesp ?? '';
+    if (PT.mexeu.finoEnc) PT.finoEnc = r.finoEnc ?? '';
     if (PT.mexeu.finoMan) { PT.finoCopos = r.finoCopos ?? ''; PT.finoValor = r.finoValor ?? ''; }
   }
 }
 
 function ptOpcoesProdutos(sel, paraPedido) {
   const lista = PT.produtos.filter((p) => (paraPedido
-    ? (p.categoria === 'menu' || (p.categoria === 'bebida' && !isFinoBarrilNome(p.nome)) || p.venda_avulso)
+    ? (p.categoria === 'menu' || (p.categoria === 'bebida' && !isFinoBarrilNome(p.nome)) || vendeAvulsoBalcao(p))
     : true));
   const grupos = { menu: 'Menu', bebida: 'Bebidas', ingredientes: 'Ingredientes', outros: 'Outros' };
   const porCat = {};
@@ -12573,7 +12590,8 @@ function ptSecFino() {
   // Relatório pela regra dos barris: encontrado (folha), deixado (pesado),
   // nº de trocas (gravadas + rascunho), desperdício e copos do balcão.
   const row = ((PT.turnoFull && PT.turnoFull.stock) || []).find((x) => isFinoBarrilNome(x.produto_nome));
-  const enc = row && row.encontrado != null && row.encontrado !== '' ? parseFloat(row.encontrado) : NaN;
+  const encFolha = row && row.encontrado != null && row.encontrado !== '' ? parseFloat(row.encontrado) : NaN;
+  const enc = Number.isFinite(encFolha) ? encFolha : (ptNum(PT.finoEnc) ?? NaN);
   const trocasJa = ptTrocasJa();
   const nTrocas = trocasJa + PT.trocas.filter((t) => !PT.done[t.ref]).length;
   const conta = finoVendaPesos(enc, ptNum(PT.finoDeixado), nTrocas, ptNum(PT.finoDesp) || 0);
@@ -12596,6 +12614,9 @@ function ptSecFino() {
     <div style="margin-bottom:4px"><label style="${PT_LBL}">Quantas vezes o barril foi trocado neste turno (o que sai está vazio, o que entra é novo)</label>
       <input type="number" min="${trocasJa}" step="1" inputmode="numeric" data-pt="fino-trocas" value="${escapeHtml(String(PT.trocasTotal !== '' && PT.trocasTotal != null ? PT.trocasTotal : trocasJa))}" style="${PT_IN}"></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px">
+      ${Number.isFinite(encFolha)
+        ? `<div><label style="${PT_LBL}">⚖️ Peso do barril encontrado (kg) — do turno anterior</label><input type="number" value="${encFolha}" disabled style="${PT_IN};opacity:.7"></div>`
+        : `<div><label style="${PT_LBL}">⚖️ Peso do barril encontrado (kg) — pesa e escreve</label><input type="number" inputmode="decimal" min="0" step="any" data-pt="fino-enc" value="${escapeHtml(String(PT.finoEnc ?? ''))}" placeholder="kg" style="${PT_IN}"></div>`}
       <div><label style="${PT_LBL}">⚖️ Peso do barril deixado (kg)</label><input type="number" inputmode="decimal" min="0" step="any" data-pt="fino-deix" value="${escapeHtml(String(PT.finoDeixado ?? ''))}" placeholder="pesa no fim do turno" style="${PT_IN}"></div>
       <div><label style="${PT_LBL}">🗑️ Fino desperdiçado (kg)</label><input type="number" inputmode="decimal" min="0" step="any" data-pt="fino-desp" value="${escapeHtml(String(PT.finoDesp ?? ''))}" placeholder="0" style="${PT_IN}"></div>
       <div><label style="${PT_LBL}">🍺 Copos de fino vendidos (contagem manual)</label><input type="number" inputmode="decimal" min="0" step="any" data-pt="fino-copos" value="${escapeHtml(String(PT.finoCopos ?? ''))}" placeholder="copos" style="${PT_IN}"></div>
@@ -12609,7 +12630,7 @@ function ptSecFino() {
         + L('<strong style="color:#cbd5e1">Kg vendidos (barris)</strong>', `<strong>${fmtNum(conta.kg)} kg</strong>`, 'border-top:1px dashed #334155;margin-top:4px;padding-top:4px')
         + (conta.desp ? L('Fino desperdiçado', `−${fmtNum(conta.desp)} kg`) : '')
         + L('<strong style="color:#cbd5e1">Copos vendidos</strong>', `<strong style="color:#93c5fd">${fmtNum(conta.kgCopos)} ÷ ${fmtNum(c.kg_copo)} = ${fmtNum(conta.copos)}</strong>`)
-        : '<div style="color:#64748b">Escreve o peso do barril deixado para calcular.</div>'}
+        : `<div style="color:#fbbf24">Para calcular falta ${!Number.isFinite(enc) ? 'o peso do barril encontrado' : 'o peso do barril deixado'}.</div>`}
       <div style="color:#94a3b8;margin-top:4px">Vendido no balcão</div>
       ${vendas.length ? vendas.map((r) => L(escapeHtml(r.nome), `${fmtNum(r.q)} × ${fmtNum(r.kgc)} = ${fmtNum(r.kg)} kg · ${fmt(r.kz)}`)).join('') : '<div style="color:#64748b">Sem pedidos de Fino.</div>'}
       ${L('<strong style="color:#cbd5e1">Total balcão</strong>', `<strong>${fmtNum(r3(kgBalcao))} kg · ${fmtNum(Math.round(kgBalcao / c.kg_copo * 10) / 10)} copos · ${fmt(kzBalcao)}</strong>`, 'border-top:1px dashed #334155;margin-top:4px;padding-top:4px')}
@@ -12720,6 +12741,7 @@ async function ptOnInput(e) {
     if (rel) { const tmp = document.createElement('div'); tmp.innerHTML = ptSecFino(); const novo = tmp.querySelector('#pt-fino-rel'); if (novo) rel.innerHTML = novo.innerHTML; }
   }
   else if (k === 'fino-deix') { PT.finoDeixado = v; PT.mexeu.finoDeix = true; }
+  else if (k === 'fino-enc') { PT.finoEnc = v; PT.mexeu.finoEnc = true; }
   else if (k === 'fino-desp') { PT.finoDesp = v; PT.mexeu.finoDesp = true; }
   else if (k === 'fino-copos') { PT.finoCopos = v; PT.mexeu.finoMan = true; }
   else if (k === 'fino-valor') { PT.finoValor = v; PT.mexeu.finoMan = true; }
@@ -12744,7 +12766,7 @@ async function ptOnInput(e) {
   // Re-desenha só nas escolhas (selects/checkbox) — ao escrever mantém o foco
   // (e um toque num botão logo a seguir não se perde num re-desenho).
   if (reRender && (el.tagName === 'SELECT' || el.type === 'checkbox')) ptRender();
-  else if (k === 'fino-deix' || k === 'fino-desp') {
+  else if (k === 'fino-enc' || k === 'fino-deix' || k === 'fino-desp') {
     const rel = document.getElementById('pt-fino-rel');
     if (rel) { const tmp = document.createElement('div'); tmp.innerHTML = ptSecFino(); const novo = tmp.querySelector('#pt-fino-rel'); if (novo) rel.innerHTML = novo.innerHTML; }
   }
@@ -12877,6 +12899,7 @@ async function ptGravar() {
       await api('PUT', `/turnos/${tid}/stock`, { produto_id: fb.id, deixado: ptNum(PT.finoDeixado), fechados: fbRow ? (parseFloat(fbRow.fechados) || 0) : 0 });
     }
     if (PT.mexeu.finoDesp) await api('PUT', `/turnos/${tid}/fino-calc`, { desperdicio: ptNum(PT.finoDesp) || 0 });
+    if (PT.mexeu.finoEnc) await api('PUT', `/turnos/${tid}/fino-calc`, { encontrado: PT.finoEnc === '' ? null : ptNum(PT.finoEnc) });
     if (PT.mexeu.finoMan) await api('PUT', `/turnos/${tid}/fino-calc`, {
       copos_manual: PT.finoCopos === '' ? null : ptNum(PT.finoCopos), valor_manual: PT.finoValor === '' ? null : ptNum(PT.finoValor)
     });
@@ -13388,7 +13411,9 @@ function relatorioFinoBarril(t) {
   const pid = prodIdKey(row.produto_id);
   const b = (stockBuf && stockBuf[pid]) || {};
   const num = (v) => (v === null || v === undefined || v === '' ? NaN : parseFloat(v));
-  const enc = num(b.encontrado != null ? b.encontrado : row.encontrado);
+  const encFolha = num(b.encontrado != null ? b.encontrado : row.encontrado);
+  const encManual = num(((S.__finoEnc || {})[String(t.id)]));
+  const enc = Number.isFinite(encFolha) ? encFolha : encManual;
   const dei = num(b.deixado !== undefined ? b.deixado : row.deixado);
   const tara = finoCfg().tara, cheio = finoCfg().cheio;
   let trocas = 0;
@@ -13480,6 +13505,21 @@ async function registarTrocaBarrilCampos() {
   } catch (_) {}
   renderRelatorioFino();
 }
+/** Peso encontrado escrito à mão (quando a folha não o tem). */
+async function guardarFinoEncontrado(valor) {
+  const tid = S.turnoData && String(S.turnoData.id);
+  if (!tid) return;
+  const raw = String(valor).trim();
+  const x = raw === '' ? null : Math.max(0, parseFloat(raw.replace(',', '.')) || 0);
+  S.__finoEnc = S.__finoEnc || {};
+  S.__finoEnc[tid] = x;
+  renderRelatorioFino();
+  try {
+    await api('PUT', `/turnos/${encodeURIComponent(tid)}/fino-calc`, { encontrado: x });
+    turnoMsgOk('Peso encontrado guardado');
+    setTimeout(() => turnoMsgIdle(), 1600);
+  } catch (e) { turnoMsgErr(e.message); }
+}
 /** Copos de fino e valor contados à mão (guardados por turno). */
 async function guardarFinoManual(campo, valor) {
   const tid = S.turnoData && String(S.turnoData.id);
@@ -13509,9 +13549,9 @@ function renderRelatorioFino() {
   if (acoes && barrilRow) {
     const pidB = String(barrilRow.produto_id).replace(/[^0-9a-zA-Z-]/g, '');
     const bt = (estilo, titulo, onclick, html) => `<button type="button" class="btn btn-sm" style="${estilo}" title="${titulo}" onclick="${onclick}">${html}</button>`;
-    acoes.innerHTML =
-      bt('background:rgba(59,130,246,0.12);border:1px solid rgba(59,130,246,0.5);color:#93c5fd', 'Calcular copos a partir do peso do barril', 'runAction(event, abrirCalculadoraCopos)', '🧮 Calcular copos')
-      + bt('background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.5);color:#6ee7b7', 'Peso esperado do barril a partir do balcão', 'runAction(event, abrirCalculadoraBalcao)', '🧾 Cálculo do Fino');
+    // 🧮 Calcular copos e 🧾 Cálculo do Fino escondidos (o cartão já faz a conta).
+    acoes.innerHTML = '';
+    acoes.style.display = 'none';
     if (S.turnoData) atualizarContadorTrocasBarril(S.turnoData.id, pidB).catch(() => {});
   }
   const L = (a, b2, st) => `<div style="display:flex;justify-content:space-between;gap:10px${st ? ';' + st : ''}"><span style="color:#94a3b8">${a}</span><span>${b2}</span></div>`;
@@ -13526,6 +13566,8 @@ function renderRelatorioFino() {
       const num = (v) => (v == null || v === '' || !Number.isFinite(parseFloat(v)) ? null : parseFloat(v));
       S.__finoMan = S.__finoMan || {};
       S.__finoMan[tid] = { copos: num(d && d.copos_manual), valor: num(d && d.valor_manual) };
+      S.__finoEnc = S.__finoEnc || {};
+      S.__finoEnc[tid] = num(d && d.encontrado);
       renderRelatorioFino();
     }).catch(() => {});
   }
@@ -13541,6 +13583,12 @@ function renderRelatorioFino() {
   const deixAttr = !S.turnoCanEdit || (S.turnoData && S.turnoData.deixados_fechados_em) ? 'disabled' : '';
   const camposHtml = `<div style="font-size:12px;color:#94a3b8;margin-bottom:8px">Vasilhame ${fmtNum(cfgF.tara)} kg · barril selado ${fmtNum(cfgF.cheio)} kg · barril do meio ${FINO_KG_BARRIL_MEIO} kg · copo ${fmtNum(cfgF.kg_copo)} kg (admin).</div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px">
+      ${(() => {
+        const encF = barrilRow && barrilRow.encontrado != null && barrilRow.encontrado !== '' && Number.isFinite(parseFloat(barrilRow.encontrado));
+        return encF
+          ? campo('⚖️ Peso do barril encontrado (kg) <small style="color:#64748b">do turno anterior</small>', parseFloat(stockBuf[pidB]?.encontrado ?? barrilRow.encontrado), '', '', 'disabled')
+          : campo('⚖️ Peso do barril encontrado (kg) <small style="color:#fbbf24">o turno anterior não tem — pesa e escreve</small>', (S.__finoEnc || {})[tid] ?? '', 'guardarFinoEncontrado(this.value)', 'kg');
+      })()}
       ${campo('⚖️ Peso do barril deixado (kg)', Number.isFinite(r.dei) ? r.dei : '', `updateStock('${pidB}','deixado',this.value);renderRelatorioFino()`, 'pesa no fim do turno', deixAttr)}
       ${campo('🗑️ Fino desperdiçado (kg)', (S.__finoDesp || {})[tid] || '', 'guardarFinoDesperdicio(this.value)', '0')}
       ${campo('🍺 Copos de fino vendidos (contagem manual)', man.copos, "guardarFinoManual('copos', this.value)", 'copos')}
@@ -13565,7 +13613,7 @@ function renderRelatorioFino() {
         + L('<strong style="color:#cbd5e1">Kg vendidos (barris)</strong>', `<strong>${fmtNum(r.kgVend)} kg</strong>`, 'border-top:1px dashed #334155;margin-top:4px;padding-top:4px')
         + (r.desperdicio ? L('Fino desperdiçado', `−${fmtNum(r.desperdicio)} kg`) : '')
         + L('<strong style="color:#cbd5e1">Copos vendidos</strong>', `<strong style="color:#93c5fd">${fmtNum(r.kgCopos)} ÷ ${fmtNum(r.kgCopo)} = ${fmtNum(r.coposVend)}</strong>`)
-        : '<div style="color:#64748b">Escreve o peso do barril deixado para calcular.</div>'}
+        : `<div style="color:#fbbf24">Para calcular falta ${!Number.isFinite(r.enc) && !Number.isFinite(r.dei) ? 'o peso do barril encontrado e o deixado' : !Number.isFinite(r.enc) ? 'o peso do barril encontrado' : 'o peso do barril deixado'}.</div>`}
       <div style="color:#94a3b8;margin-top:4px">Vendido no balcão</div>
       ${r.vendas.length ? r.vendas.map((x) => L(escapeHtml(x.nome), `${fmtNum(x.qtd)} × ${fmtNum(x.kgc)} = ${fmtNum(x.kg)} kg · ${fmt(x.valor)}`)).join('') : '<div style="color:#64748b">Sem pedidos de Fino.</div>'}
       ${L('<strong style="color:#cbd5e1">Total balcão</strong>', `<strong>${fmtNum(r.kgBalcao)} kg · ${fmtNum(r.coposBalcao)} copos · ${fmt(r.valorBalcao)}</strong>`, 'border-top:1px dashed #334155;margin-top:4px;padding-top:4px')}
@@ -14313,6 +14361,7 @@ async function loadEscalaTurno() {
       </div>` : '';
 
     el.innerHTML = `
+      <div class="escala-info">
       ${info}
       <div class="card-title" style="margin-bottom:6px">📅 Escalados</div>
       ${escaladosHtml}
@@ -14321,6 +14370,7 @@ async function loadEscalaTurno() {
         ${reaisHtml}
       </div>
       ${alertaHtml}
+      </div>
       ${addForm}
     `;
     if (canEdit) {

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-12-01-troca-numero">
+<html lang="pt" data-stockos-ui="2026-12-01-sem-calculadoras">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -3811,7 +3811,7 @@ async function loadTurno() {
             + `<div style="font-size:11px;color:#94a3b8;margin-top:6px">📷 ${rotulo} <strong style="color:#cbd5e1">ao sair</strong> (fim do turno)</div><div class="fotos-anexos" data-chave="${pref}-sai:${turno.id}" data-canedit="${ed}"></div>`;
         };
         const fbBtnHtml = isFinoBarrilNome(s.produto_nome)
-          ? `<button type="button" class="btn btn-ghost btn-sm" style="margin-top:6px;font-size:11px" onclick="runAction(event, abrirCalculadoraCopos)">🧮 Calcular copos</button> <button type="button" class="btn btn-ghost btn-sm" style="margin-top:6px;font-size:11px" onclick="runAction(event, abrirCalculadoraBalcao)">🧾 Cálculo do Fino</button>` + fotosEntSai('barril', 'Peso do barril')
+          ? fotosEntSai('barril', 'Peso do barril')
           : ehSelado ? fotosEntSai('selado', 'Barris selados')
           : '';
         return `
@@ -13509,9 +13509,9 @@ function renderRelatorioFino() {
   if (acoes && barrilRow) {
     const pidB = String(barrilRow.produto_id).replace(/[^0-9a-zA-Z-]/g, '');
     const bt = (estilo, titulo, onclick, html) => `<button type="button" class="btn btn-sm" style="${estilo}" title="${titulo}" onclick="${onclick}">${html}</button>`;
-    acoes.innerHTML =
-      bt('background:rgba(59,130,246,0.12);border:1px solid rgba(59,130,246,0.5);color:#93c5fd', 'Calcular copos a partir do peso do barril', 'runAction(event, abrirCalculadoraCopos)', '🧮 Calcular copos')
-      + bt('background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.5);color:#6ee7b7', 'Peso esperado do barril a partir do balcão', 'runAction(event, abrirCalculadoraBalcao)', '🧾 Cálculo do Fino');
+    // 🧮 Calcular copos e 🧾 Cálculo do Fino escondidos (o cartão já faz a conta).
+    acoes.innerHTML = '';
+    acoes.style.display = 'none';
     if (S.turnoData) atualizarContadorTrocasBarril(S.turnoData.id, pidB).catch(() => {});
   }
   const L = (a, b2, st) => `<div style="display:flex;justify-content:space-between;gap:10px${st ? ';' + st : ''}"><span style="color:#94a3b8">${a}</span><span>${b2}</span></div>`;

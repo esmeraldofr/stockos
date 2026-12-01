@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-12-01-sem-calculadoras">
+<html lang="pt" data-stockos-ui="2026-12-01-sem-comissoes">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -8196,7 +8196,7 @@ async function renderPedidosBalcao(turnoId, canEdit, produtosParaPedido) {
       : '';
     const regraNota = `<div style="margin-top:6px;font-size:10px;color:#64748b;line-height:1.4">Regra: promotores que estão a <strong style="color:#cbd5e1">trabalhar no turno</strong> (escalados + clock-in à hora do pedido) recebem <strong style="color:#fb923c">metade</strong> da comissão; a outra metade fica para a casa. Marcado com <span style="color:#fb923c;font-weight:700">½</span>.</div>`;
     return `
-      <div class="pedidos-balcao-lista-turno" style="border-top:0;padding-top:0;margin-top:14px">
+      <div class="pedidos-balcao-lista-turno" style="display:none;border-top:0;padding-top:0;margin-top:14px" data-escondido="comissoes-turno">
         <div style="font-size:0.75rem;font-weight:600;color:#64748b;text-transform:uppercase;letter-spacing:.05em;margin:0 0 8px">🪙 Comissões do turno</div>
         ${tabela}
         ${avisoBloqueioHtml}

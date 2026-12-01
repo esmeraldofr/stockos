@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-12-01-outros-vendaveis">
+<html lang="pt" data-stockos-ui="2026-12-01-tpa-foto-opcional">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -4247,7 +4247,7 @@ async function loadTurno() {
               <input type="number" min="0" step="any" id="c-tpa" value="${fmtCaixaAttr(caixa.tpa)}" data-caixa-req="1" title="Obrigatório" oninput="this.classList.remove('stock-caixa-required-missing');calcCaixa()" onblur="caixaInputBlur(this)" ${canEdit?'':'disabled'}/>
               <div style="margin-top:6px">
                 <input type="file" id="c-tpa-foto" accept="image/jpeg,image/png,image/webp" multiple style="font-size:11px;max-width:100%" onchange="tpaFotoOnFile(this)" ${canEdit?'':'disabled'}/>
-                <div id="c-tpa-foto-status" style="font-size:11px;margin-top:3px;color:${caixa.tpa_foto_url ? '#86efac' : '#64748b'}">${caixa.tpa_foto_url ? '✓ Foto do fecho TPA anexada' : '📷 Foto do recibo de fecho do TPA — obrigatória para fechar o turno com valor no TPA. Podes anexar várias.'}</div>
+                <div id="c-tpa-foto-status" style="font-size:11px;margin-top:3px;color:${caixa.tpa_foto_url ? '#86efac' : '#64748b'}">${caixa.tpa_foto_url ? '✓ Foto do fecho TPA anexada' : '📷 Foto do recibo de fecho do TPA (opcional). Podes anexar várias.'}</div>
                 <div class="fotos-anexos" data-chave="tpa:${turno.id}" data-canedit="${canEdit ? '1' : '0'}"></div>
               </div>
             </div>
@@ -12217,15 +12217,7 @@ async function fecharTurno(ev, id) {
   // entra na fila DEPOIS dos pedidos (a sincronização respeita a ordem:
   // primeiro os pedidos, só depois o fecho).
   const filaOffTurno = pedidosOfflineLer().filter((it) => String(it.tid) === String(id));
-  // TPA com valor exige a foto do recibo de fecho do TPA (o servidor
-  // também valida ao fechar). Foto na fila offline conta como anexada.
-  const tpaValFechar = parseFloat(document.getElementById('c-tpa')?.value) || 0;
-  const tpaFotoNaFila = escritasOfflineLer().some((x) => x.chave === `tpafoto:${id}`);
-  if (tpaValFechar > 0 && !(S.turnoData?.caixa?.tpa_foto_url) && !tpaFotoNaFila) {
-    turnoMsgErr('Registaste valor no TPA — anexa a foto do recibo de fecho do TPA (por baixo do campo TPA) antes de fechar o turno.', true);
-    document.getElementById('c-tpa-foto')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    return;
-  }
+  // A foto do recibo de fecho do TPA é opcional (não bloqueia o fecho).
   // CHECKLIST: nenhum turno fecha com tarefas por fazer (o servidor
   // valida também). Abre logo o painel para concluir.
   const pendChk = await checklistPendentes(id, true).catch(() => []);
@@ -12671,7 +12663,7 @@ function ptSecCaixa() {
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px">
       ${campo('tpa', 'TPA (Kz)')}${campo('transf', 'Transferência (Kz)')}${campo('din', 'Dinheiro (Kz)')}
     </div>
-    <div style="margin-top:12px"><label style="${PT_LBL}">Foto do recibo de fecho do TPA ${temFoto ? '<span class="badge badge-green">já anexada</span>' : '(obrigatória para fechar, se houver TPA)'}</label>
+    <div style="margin-top:12px"><label style="${PT_LBL}">Foto do recibo de fecho do TPA ${temFoto ? '<span class="badge badge-green">já anexada</span>' : '(opcional)'}</label>
       <input type="file" accept="image/*" data-pt="cx-foto" style="color:#cbd5e1">
       ${PT.tpaFoto ? '<div style="font-size:12px;color:#86efac;margin-top:4px">✓ Foto pronta — vai ao gravar</div>' : ''}</div>`;
 }
@@ -12938,7 +12930,7 @@ async function ptGravar() {
     try { localStorage.removeItem(ptChave()); } catch (_) {}
     await ptCarregarTurno();
     PT.ok = true;
-    PT.msg = 'Tudo gravado. ✓\nPara fechar o turno, carrega em «Fechar» no topo (o sistema confirma o checklist e a foto do TPA).';
+    PT.msg = 'Tudo gravado. ✓\nPara fechar o turno, carrega em «Fechar» no topo (o sistema confirma o checklist).';
   } catch (e) {
     PT.ok = false;
     PT.msg = `Parou: ${e.message || e}\nO que já foi gravado está marcado como «gravado»; corrige e carrega outra vez em Gravar tudo (não duplica).`;
@@ -13003,6 +12995,7 @@ function renderMovimentosUnificados(turnoId, stocks, canEdit, entradas, saidas, 
     (entradas || []).filter((e) => !ehTrocaBarrilNotas(e.notas)).forEach(e => {
       const compra = e.origem === 'compra' && e.tipo !== 'tirar';
       movs.push({
+        src: 'entradas', id: e.id,
         ts: e.criado_em, cat: 'stock', dir: e.tipo === 'tirar' ? 'out' : 'in',
         desc: (e.produto_nome || '') + (e.produto_id ? '' : ' ✏️'),
         tag: String(e.notas || '').startsWith('CONSUMO::') ? 'consumo' : (e.tipo === 'tirar' ? '' : (compra ? 'compra' : 'armazém')),
@@ -13015,13 +13008,13 @@ function renderMovimentosUnificados(turnoId, stocks, canEdit, entradas, saidas, 
     const isEntradaMarcada = (s) => String(s.notas || '').startsWith(ENTRADA_MARK);
     (saidas || []).forEach(s => {
       if (isEntradaMarcada(s)) {
-        movs.push({ ts: s.criado_em, cat: 'caixa', dir: 'in', desc: s.descricao || '', tag: '', qtd: null, valor: parseFloat(s.valor) || 0, notas: String(s.notas).slice(ENTRADA_MARK.length) });
+        movs.push({ src: 'saidas', id: s.id, ts: s.criado_em, cat: 'caixa', dir: 'in', desc: s.descricao || '', tag: '', qtd: null, valor: parseFloat(s.valor) || 0, notas: String(s.notas).slice(ENTRADA_MARK.length) });
       } else {
-        movs.push({ ts: s.criado_em, cat: 'caixa', dir: 'out', desc: s.descricao || '', tag: '', qtd: null, valor: parseFloat(s.valor) || 0, notas: s.notas || '' });
+        movs.push({ src: 'saidas', id: s.id, ts: s.criado_em, cat: 'caixa', dir: 'out', desc: s.descricao || '', tag: '', qtd: null, valor: parseFloat(s.valor) || 0, notas: s.notas || '' });
       }
     });
     (caixaEntradas || []).forEach(s => {
-      movs.push({ ts: s.criado_em, cat: 'caixa', dir: 'in', desc: s.descricao || '', tag: '', qtd: null, valor: parseFloat(s.valor) || 0, notas: s.notas || '' });
+      movs.push({ src: 'caixa-entradas', id: s.id, ts: s.criado_em, cat: 'caixa', dir: 'in', desc: s.descricao || '', tag: '', qtd: null, valor: parseFloat(s.valor) || 0, notas: s.notas || '' });
     });
     movs.sort((a, b) => new Date(b.ts || 0) - new Date(a.ts || 0));
 
@@ -13157,6 +13150,19 @@ function mvFormSync() {
   mostra('mc-valor', dinheiro && !!tipo);
 }
 
+/** 🗑 Remove um registo dos Movimentos do turno e actualiza Stock, Caixa e Fino. */
+async function removerMovimentoTurno(src, id) {
+  const t = S.turnoData;
+  if (!t) return;
+  const m = ((window.__mvDados && window.__mvDados.movs) || []).find((x) => x.src === src && String(x.id) === String(id));
+  const desc = m ? `${m.desc}${m.qtd != null ? ` · ${m.dir === 'out' ? '−' : '+'}${fmtNum(m.qtd)}` : ''}${m.valor ? ` · ${fmt(m.valor)}` : ''}` : 'este registo';
+  if (!confirm(`Remover o registo «${desc}»?\nNão pode ser desfeito.`)) return;
+  await api('DELETE', `/turnos/${encodeURIComponent(t.id)}/${src}/${encodeURIComponent(id)}`);
+  turnoMsgOk('Registo removido.');
+  setTimeout(() => turnoMsgIdle(), 1800);
+  // Recarrega o turno: Stock (entrada/deixado), Caixa (saída) e Fino ficam certos.
+  await loadTurno();
+}
 /** Aplica o filtro Tudo/Stock/Caixa e (re)constrói só a tabela unificada. */
 function setMvFiltro(filtro) {
   window._mvFiltro = filtro;
@@ -13173,6 +13179,8 @@ function setMvFiltro(filtro) {
     tb.innerHTML = '<div style="color:#475569;font-size:13px;padding:8px 0">Nenhum movimento neste turno.</div>';
     return;
   }
+  // Remover registos: admin/gestor, com o turno aberto.
+  const podeRemover = !!S.turnoCanEdit && ['admin', 'gestor'].includes(S.user && S.user.role);
   const linha = (m) => {
     const hora = m.ts ? new Date(m.ts).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }) : '';
     const cor = m.dir === 'in' ? '#4ade80' : '#f87171';
@@ -13194,6 +13202,7 @@ function setMvFiltro(filtro) {
       <td style="text-align:right">${qtdHtml}</td>
       <td style="text-align:right">${valorHtml}</td>
       <td style="color:#94a3b8;font-size:12px">${escapeHtml(m.notas)}</td>
+      ${podeRemover ? `<td style="text-align:right">${m.id != null ? `<button type="button" class="btn btn-ghost btn-sm" title="Remover este registo" style="padding:2px 8px" onclick="runAction(event, () => removerMovimentoTurno('${m.src}', '${escapeHtml(String(m.id))}'))">🗑</button>` : ''}</td>` : ''}
     </tr>`;
   };
   // Rodapé só com totais de dinheiro — escondido no filtro Stock
@@ -13217,7 +13226,7 @@ function setMvFiltro(filtro) {
       <th style="text-align:left">Descrição</th>
       <th style="text-align:right">Qtd</th>
       <th style="text-align:right">Valor</th>
-      <th style="text-align:left">Nota</th>
+      <th style="text-align:left">Nota</th>${podeRemover ? '<th></th>' : ''}
     </tr></thead>
     <tbody>${lista.map(linha).join('')}${footer}</tbody>
   </table></div>`;
@@ -13467,7 +13476,14 @@ async function guardarFinoDesperdicio(valor) {
 }
 /** 🛢️ Troca de barril a partir dos campos do cartão do Fino (Caixa):
  *  valida e grava os mesmos registos do «Preencher turno». */
+let __trocaBarrilAGravar = false;
 async function registarTrocaBarrilCampos() {
+  // Um registo de cada vez (Enter + sair do campo disparam dois «change»).
+  if (__trocaBarrilAGravar) return;
+  __trocaBarrilAGravar = true;
+  try { await registarTrocaBarrilCamposAgora(); } finally { __trocaBarrilAGravar = false; }
+}
+async function registarTrocaBarrilCamposAgora() {
   const t = S.turnoData;
   if (!t || !S.turnoCanEdit) throw new Error('O turno não está aberto.');
   const fbRow = (t.stock || []).find((x) => isFinoBarrilNome(x.produto_nome));
@@ -13475,15 +13491,19 @@ async function registarTrocaBarrilCampos() {
   const r = relatorioFinoBarril(t);
   const ja = r ? r.trocas : 0;
   const total = Math.round(parseFloat(String((document.getElementById('tc-total') || {}).value || '').replace(',', '.')));
-  if (!Number.isFinite(total) || total < 0) { alert('Indica o número de trocas.'); return; }
-  if (total < ja) { alert(`Já há ${ja} troca(s) registada(s) neste turno — o número não pode ser menor.`); return; }
+  if (!Number.isFinite(total) || total < 0 || total < ja) {
+    // Grava sozinho como os outros campos: valor inválido volta ao registado.
+    turnoMsgErr(total < ja ? `Já há ${ja} troca(s) registada(s) neste turno — o número não pode ser menor.` : 'Indica o número de trocas.');
+    renderRelatorioFino();
+    return;
+  }
   const novas = total - ja;
-  if (!novas) { turnoMsgOk('Sem trocas novas.'); setTimeout(() => turnoMsgIdle(), 1500); return; }
+  if (!novas) return;
   const seladoNome = (n) => /barril/i.test(String(n || '')) && /(selad|cheio)/i.test(String(n || '')) && !isFinoBarrilNome(n);
   const seladoRow = (t.stock || []).find((x) => seladoNome(x.produto_nome));
   const seladoCat = seladoRow ? null : (posCacheRead('stockos.cache.produtosPos') || []).find((x) => x && x.ativo !== false && seladoNome(x.nome));
   const selado = seladoRow ? { id: seladoRow.produto_id } : (seladoCat ? { id: seladoCat.id } : null);
-  if (!confirm(`Registar ${novas} troca(s) de barril?\nCada troca: o barril que sai está vazio e o que entra é novo (+${fmtNum(Math.round((finoCfg().cheio - finoCfg().tara) * 1000) / 1000)} kg${selado ? ', −1 barril selado' : ''}).`)) return;
+  turnoMsgPending(`A gravar ${novas} troca(s) de barril…`);
   const { regs } = ptRegistosTroca({ saiu: 'acabou', entra: 'novo' }, { id: fbRow.produto_id }, selado);
   for (let n = 0; n < novas; n++) {
     for (const rg of regs) {
@@ -13597,14 +13617,41 @@ function renderRelatorioFino() {
   // 🛢️ Troca de barril: só o nº de trocas (o que sai está vazio, o que entra é novo).
   const trocaHtml = S.turnoCanEdit ? `<div style="border:1px solid #334155;border-radius:10px;padding:10px;margin-bottom:12px">
       <label style="${LB}">🛢️ Quantas vezes o barril foi trocado neste turno <span style="color:#64748b">(sai vazio, entra novo)</span></label>
-      <div style="display:flex;gap:8px">
-        <input type="number" id="tc-total" min="${r.trocas}" step="1" inputmode="numeric" value="${r.trocas}" style="${IN};flex:1">
-        <button type="button" class="btn btn-success" onclick="runAction(event, registarTrocaBarrilCampos)">Guardar</button>
-      </div>
+      <input type="number" id="tc-total" min="${r.trocas}" step="1" inputmode="numeric" value="${r.trocas}" onchange="runAction(event, registarTrocaBarrilCampos)" style="${IN}">
     </div>` : '';
+  // 🛢️ Barris selados (novos, por usar): Encontrado + Entradas − usados nas
+  // trocas − perdas = Deixado. Vem da linha do barril selado na folha.
+  const seladoHtml = (() => {
+    const ehSelado = (n) => /barril/i.test(String(n || '')) && /(selad|cheio)/i.test(String(n || '')) && !isFinoBarrilNome(n);
+    const row = ((S.turnoData && S.turnoData.stock) || []).find((x) => ehSelado(x.produto_nome));
+    if (!row) return '';
+    const pid = prodIdKey(row.produto_id);
+    const b = (stockBuf && stockBuf[pid]) || {};
+    const n = (v) => (v === null || v === undefined || v === '' ? NaN : parseFloat(v));
+    const enc = n(b.encontrado != null ? b.encontrado : row.encontrado);
+    let ent = 0, usados = 0, perdas = 0;
+    const raw = window.__mvEntradasRaw && window.__mvEntradasRaw.tid === String(S.turnoData.id) ? window.__mvEntradasRaw.rows : [];
+    raw.filter((x) => prodIdKey(x.produto_id) === pid).forEach((x) => {
+      const q = parseFloat(x.quantidade) || 0;
+      if (x.tipo !== 'tirar') ent += q;
+      else if (String(x.notas || '').startsWith('CONSUMO::')) usados += q;
+      else perdas += q;
+    });
+    const deixado = Number.isFinite(enc) ? enc + ent - usados - perdas : NaN;
+    const f = (v) => (Number.isFinite(v) ? fmtNum(v) : '—');
+    const box = (rot, v, cor) => `<div style="flex:1;min-width:70px;background:#0b1220;border:1px solid #334155;border-radius:8px;padding:6px 8px;text-align:center">
+        <div style="font-size:10px;color:#94a3b8;text-transform:uppercase">${rot}</div><div style="font-size:18px;font-weight:700;color:${cor || '#f1f5f9'}">${v}</div></div>`;
+    return `<div style="border:1px solid #334155;border-radius:10px;padding:10px;margin-bottom:12px">
+      <div style="font-weight:700;color:#cbd5e1;margin-bottom:6px">🛢️ Barris selados <span style="font-weight:400;color:#94a3b8;font-size:12px">(novos, por usar)</span></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        ${box('Encontrado', f(enc))}${box('Entraram', ent ? '+' + f(ent) : '0', '#86efac')}${box('Usados nas trocas', usados ? '−' + f(usados) : '0', '#fbbf24')}${perdas ? box('Perdas', '−' + f(perdas), '#f87171') : ''}${box('Ficam', f(deixado), '#93c5fd')}
+      </div>
+      <div style="font-size:11px;color:#64748b;margin-top:6px">Barris que chegaram: regista em 🔄 Entradas e Saídas (Produto → «${escapeHtml(row.produto_nome)}» → Entrada).</div>
+    </div>`;
+  })();
   const dif = r.ok ? r.difKg : NaN;
   const cor = Math.abs(dif) < 0.1 ? '#86efac' : dif > 0 ? '#f87171' : '#fb923c';
-  mount.innerHTML = `${trocaHtml}${camposHtml}
+  mount.innerHTML = `${seladoHtml}${trocaHtml}${camposHtml}
     <div style="border-top:1px solid #334155;padding-top:10px;font-size:13px;line-height:1.75">
       <div style="font-weight:700;color:#cbd5e1;margin-bottom:4px">📋 Relatório do Fino Barril</div>
       ${L('Peso encontrado', Number.isFinite(r.enc) ? `${fmtNum(r.enc)} kg` : '<span style="color:#64748b">—</span>')}

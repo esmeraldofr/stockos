@@ -6044,21 +6044,7 @@ app.post('/api/turnos/:id/fechar', auth, async (req, res) => {
           'Regista pelo menos uma pessoa em «Quem realmente trabalhou» (separador Escala) antes de fechar o turno.'
       });
     }
-    // TPA > 0 exige a foto do recibo de fecho do TPA. (Verifica a coluna
-    // ANTES do SELECT — um SELECT falhado abortaria a transacção.)
-    if (await tpaFotoDisponivel()) {
-      const cx = await client.query(
-        `SELECT tpa, COALESCE(tpa_foto_url,'') AS tpa_foto_url FROM turno_caixa WHERE turno_id=$1`,
-        [turnoId]
-      );
-      const tpaV = cx.rows.length ? parseFloat(cx.rows[0].tpa) : NaN;
-      if (Number.isFinite(tpaV) && tpaV > 0 && !cx.rows[0].tpa_foto_url) {
-        await client.query('ROLLBACK');
-        return res.status(400).json({
-          erro: 'Registaste valor no TPA — anexa a foto do recibo de fecho do TPA (aba 💰 Caixa) antes de fechar o turno.'
-        });
-      }
-    }
+    // A foto do recibo de fecho do TPA é opcional (não bloqueia o fecho).
     // CHECKLIST: nenhum turno fecha com tarefas de abertura/fecho por
     // fazer. Config por empresa; sem config, não bloqueia nada.
     {
@@ -6663,6 +6649,61 @@ app.post('/api/turnos/:id/entradas', auth, async (req, res) => {
   } finally { client.release(); }
 });
 
+// ── Remover registos dos Movimentos do turno (admin/gestor, turno aberto) ──
+async function assertTurnoAbertoParaRemover(turnoId) {
+  const t = await query(`SELECT estado FROM turnos WHERE id=$1`, [turnoId]);
+  if (!t.rows.length) throw Object.assign(new Error('Turno não encontrado'), { status: 404 });
+  if (t.rows[0].estado !== 'aberto') throw Object.assign(new Error('Só se removem registos com o turno aberto.'), { status: 400 });
+}
+app.delete('/api/turnos/:id/entradas/:eid', auth, requireRole('admin', 'gestor'), async (req, res) => {
+  const client = await pool.connect();
+  try {
+    await assertTurnoAbertoParaRemover(req.params.id);
+    await client.query('BEGIN');
+    const d = await client.query(`DELETE FROM turno_entradas WHERE id=$1 AND turno_id=$2 RETURNING *`, [req.params.eid, req.params.id]);
+    if (!d.rows.length) { await client.query('ROLLBACK'); return res.status(404).json({ erro: 'Registo não encontrado' }); }
+    const e = d.rows[0];
+    // Entrada da folha de Stock = soma das entradas − saídas que restam.
+    if (e.produto_id) await client.query(
+      `UPDATE turno_stock SET entrada=(
+         SELECT COALESCE(SUM(CASE WHEN tipo='entrada' THEN quantidade
+                                  WHEN COALESCE(notas,'') LIKE 'CONSUMO::%' THEN 0
+                                  ELSE -quantidade END),0)
+         FROM turno_entradas WHERE turno_id=$1 AND produto_id=$2
+       ) WHERE turno_id=$1 AND produto_id=$2`,
+      [req.params.id, e.produto_id]
+    );
+    if (e.origem === 'compra') {
+      const novasSaida = await calcSaidaTotal(req.params.id, client);
+      await client.query(`UPDATE turno_caixa SET saida=$1 WHERE turno_id=$2`, [novasSaida, req.params.id]).catch(() => {});
+    }
+    await client.query('COMMIT');
+    if (e.produto_id) await recalcularDeixadosAutoSeguro(req.params.id);
+    res.json({ ok: true, removido: e });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    res.status(err.status || 500).json({ erro: err.message });
+  } finally { client.release(); }
+});
+app.delete('/api/turnos/:id/saidas/:sid', auth, requireRole('admin', 'gestor'), async (req, res) => {
+  try {
+    await assertTurnoAbertoParaRemover(req.params.id);
+    const d = await query(`DELETE FROM turno_saidas WHERE id=$1 AND turno_id=$2 RETURNING *`, [req.params.sid, req.params.id]);
+    if (!d.rows.length) return res.status(404).json({ erro: 'Registo não encontrado' });
+    const novasSaida = await calcSaidaTotal(req.params.id);
+    await query(`UPDATE turno_caixa SET saida=$1 WHERE turno_id=$2`, [novasSaida, req.params.id]).catch(() => {});
+    res.json({ ok: true, removido: d.rows[0] });
+  } catch (err) { res.status(err.status || 500).json({ erro: err.message }); }
+});
+app.delete('/api/turnos/:id/caixa-entradas/:cid', auth, requireRole('admin', 'gestor'), async (req, res) => {
+  try {
+    await assertTurnoAbertoParaRemover(req.params.id);
+    const d = await query(`DELETE FROM turno_caixa_entradas WHERE id=$1 AND turno_id=$2 RETURNING *`, [req.params.cid, req.params.id]);
+    if (!d.rows.length) return res.status(404).json({ erro: 'Registo não encontrado' });
+    res.json({ ok: true, removido: d.rows[0] });
+  } catch (err) { res.status(err.status || 500).json({ erro: err.message }); }
+});
+
 // saida = despesas directas + compras de stock
 async function calcSaidaTotal(turnoId, client) {
   const q = client ? (s, p) => client.query(s, p) : query;
@@ -6712,7 +6753,7 @@ app.put('/api/turnos/:id/notas-admin', auth, requireRole('admin'), async (req, r
   } catch (e) { res.status(500).json({ erro: e.message }); }
 });
 
-// ── Foto do recibo de fecho do TPA (obrigatória para fechar turno com TPA > 0) ──
+// ── Foto do recibo de fecho do TPA (opcional) ──
 let turnoCaixaTpaFotoReady = false;
 async function ensureTurnoCaixaTpaFoto() {
   if (turnoCaixaTpaFotoReady) return;

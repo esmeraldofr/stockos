@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-11-30-fino-manual">
+<html lang="pt" data-stockos-ui="2026-12-01-ficha-sem-data">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -11268,6 +11268,87 @@ function talaoA4Imprimir(sec) {
   }, 250);
 }
 
+/** 💲 Preços do turno: o preço em vigor neste turno e a alteração «a
+ *  partir deste turno» — os turnos seguintes usam o novo preço até haver
+ *  outra alteração; os anteriores ficam como estão. */
+async function abrirPrecosTurno() {
+  const t = S.turnoData;
+  if (!t) throw new Error('Abre um turno primeiro.');
+  const lista = await api('GET', `/turnos/${encodeURIComponent(t.id)}/precos`);
+  const quando = `${turnoLabel(t.nome)} de ${xlDataPt(String(S.date || t.data).slice(0, 10))}`;
+  document.getElementById('precos-turno-modal')?.remove();
+  const div = document.createElement('div');
+  div.id = 'precos-turno-modal';
+  div.className = 'modal-overlay';
+  div.style.zIndex = '300';
+  const cats = { menu: 'Menu', bebida: 'Bebidas' };
+  const grupos = {};
+  (lista || []).forEach((p) => { const g = cats[p.categoria] || 'Outros'; (grupos[g] = grupos[g] || []).push(p); });
+  const IN = 'width:100%;box-sizing:border-box;background:#0f172a;color:#f1f5f9;border:1px solid #334155;border-radius:8px;padding:6px 8px;text-align:right;font-size:14px';
+  div.innerHTML = `
+    <div class="modal" style="max-width:min(560px,96vw)">
+      <div class="modal-header">
+        <div class="modal-title">💲 Preços — ${escapeHtml(quando)}</div>
+        <button type="button" class="modal-close" aria-label="Fechar">×</button>
+      </div>
+      <div style="font-size:12px;color:#94a3b8;margin-bottom:8px">Preço em vigor neste turno. Ao mudar, o novo preço vale <strong style="color:#e2e8f0">a partir deste turno</strong> e nos seguintes (até outra alteração). Os turnos anteriores ficam com o preço antigo.</div>
+      <input type="search" id="pt-precos-pesq" placeholder="🔍 Procurar produto…" style="${IN};text-align:left;margin-bottom:8px">
+      <div style="max-height:55vh;overflow:auto">
+        ${Object.keys(grupos).map((g) => `<div style="font-size:11px;font-weight:700;color:#64748b;text-transform:uppercase;margin:8px 0 4px">${g}</div>` + grupos[g].map((p) => `
+          <div class="pt-preco-linha" data-nome="${escapeHtml(semAcentos(p.nome))}" style="display:grid;grid-template-columns:1fr 110px${p.qtd_copos_pacote >= 2 ? ' 110px' : ''};gap:6px;align-items:center;margin:4px 0">
+            <span style="color:#e2e8f0;font-size:14px">${escapeHtml(p.nome)}${p.mudou_neste_turno ? ' <span class="badge badge-amber" title="Preço alterado neste turno">novo</span>' : ''}</span>
+            <input type="number" min="0" step="any" inputmode="decimal" data-pid="${escapeHtml(String(p.id))}" data-campo="preco" data-orig="${parseFloat(p.preco) || 0}" value="${parseFloat(p.preco) || 0}" style="${IN}" title="Preço (Kz)">
+            ${p.qtd_copos_pacote >= 2 ? `<input type="number" min="0" step="any" inputmode="decimal" data-pid="${escapeHtml(String(p.id))}" data-campo="pacote" data-orig="${parseFloat(p.preco_copos_pacote) || 0}" value="${parseFloat(p.preco_copos_pacote) || 0}" style="${IN}" title="Preço do pacote de ${p.qtd_copos_pacote} copos (Kz)">` : ''}
+          </div>`).join('')).join('') || '<div style="color:#64748b">Sem produtos de venda.</div>'}
+      </div>
+      <div id="pt-precos-msg" style="font-size:12px;margin-top:8px;min-height:16px"></div>
+      <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:8px">
+        <button type="button" class="btn btn-ghost" data-acao="cancelar">Cancelar</button>
+        <button type="button" class="btn btn-success" data-acao="guardar">💾 Guardar a partir deste turno</button>
+      </div>
+    </div>`;
+  document.body.appendChild(div);
+  const fechar = () => div.remove();
+  div.addEventListener('click', (e) => { if (e.target === div) fechar(); });
+  div.querySelector('.modal-close').onclick = fechar;
+  div.querySelector('[data-acao="cancelar"]').onclick = fechar;
+  div.querySelector('#pt-precos-pesq').oninput = (e) => {
+    const q = semAcentos(e.target.value);
+    div.querySelectorAll('.pt-preco-linha').forEach((l) => { l.style.display = !q || l.dataset.nome.includes(q) ? '' : 'none'; });
+  };
+  div.querySelectorAll('input[data-pid]').forEach((i) => {
+    i.oninput = () => { i.style.borderColor = parseFloat(i.value) !== parseFloat(i.dataset.orig) ? '#f59e0b' : '#334155'; };
+  });
+  div.querySelector('[data-acao="guardar"]').onclick = async (ev) => {
+    const msg = div.querySelector('#pt-precos-msg');
+    const mud = {};
+    div.querySelectorAll('input[data-pid]').forEach((i) => {
+      const v = parseFloat(String(i.value).replace(',', '.'));
+      if (!Number.isFinite(v) || v === parseFloat(i.dataset.orig)) return;
+      const pid = i.dataset.pid;
+      mud[pid] = mud[pid] || { produto_id: pid };
+      mud[pid][i.dataset.campo === 'pacote' ? 'preco_copos_pacote' : 'preco'] = v;
+    });
+    const precos = Object.values(mud).map((m) => {
+      if (m.preco === undefined) m.preco = parseFloat(div.querySelector(`input[data-pid="${CSS.escape(m.produto_id)}"][data-campo="preco"]`).value) || 0;
+      return m;
+    });
+    if (!precos.length) { msg.style.color = '#94a3b8'; msg.textContent = 'Nenhum preço foi alterado.'; return; }
+    if (!confirm(`Alterar ${precos.length} preço(s) a partir do turno ${quando}?\nOs turnos seguintes passam a usar o novo preço; os anteriores não mudam.`)) return;
+    ev.target.disabled = true;
+    try {
+      const r = await api('PUT', `/turnos/${encodeURIComponent(t.id)}/precos`, { precos });
+      try { localStorage.removeItem('stockos.cache.produtosPos'); } catch (_) {}
+      fechar();
+      turnoMsgOk(`${r.alterados} preço(s) alterado(s) a partir deste turno.`);
+      setTimeout(() => turnoMsgIdle(), 2500);
+      await loadTurno();
+    } catch (e) {
+      msg.style.color = '#f87171'; msg.textContent = e.message;
+      ev.target.disabled = false;
+    }
+  };
+}
 /** Botão «📄 Folha A4» do turno: abre a folha já em ecrã inteiro. */
 async function abrirFolhaA4Turno() {
   if (!S.turnoData) throw new Error('Abre um turno primeiro.');
@@ -11369,7 +11450,7 @@ function fichaManualHtml(d) {
   const kv = (linhas) => `<table class="a4-kv" style="width:100%">${linhas.map(([a, b]) => `<tr class="fx-l"><td style="width:62%">${a}</td><td>${b || ''}</td></tr>`).join('')}</table>`;
   return `<div class="a4doc fx">
     <h1>${e(d.loja)} — Ficha do turno</h1>
-    <div class="fx-cab"><div>Data: <b>${d.data ? xlDataPt(d.data) : ''}</b></div><div>Turno: <b>${e(d.turno)}</b></div><div>Responsável:</div></div>
+    <div class="fx-cab"><div>Data:</div><div>Turno:</div><div>Responsável:</div></div>
 
     <h2>1. Quem trabalhou</h2>
     <div class="fx-pess fx-livre">${'<div>Nome:</div>'.repeat(6)}</div>
@@ -11411,7 +11492,7 @@ function fichaManualXlsx(d) {
   d.folhaCompleta.forEach((p) => { const g = cats[p.categoria] ? p.categoria : 'outro'; (grupos[g] = grupos[g] || []).push(p); });
   const linhas = [
     [xlTitulo(`${d.loja} — Ficha do turno`)],
-    ['Data', d.data ? xlDataPt(d.data) : '', 'Turno', d.turno, 'Responsável', ''], [],
+    ['Data', '', 'Turno', '', 'Responsável', ''], [],
     sub('1. Quem trabalhou'), [H('Nome'), H('Função / notas')], ...Array.from({ length: 6 }, () => ['', '']), [],
     sub('2. Stock (Venda = Encontrado + Entrada − Saída − Deixado)'), [H('Produto'), H('Encontrado'), H('Entrada'), H('Saída'), H('Deixado'), H('Venda')],
     ...['menu', 'ingredientes', 'bebida', 'outro'].filter((g) => grupos[g]).flatMap((g) => [[{ v: cats[g] || 'Outros', b: true, fundo: 'D9D9D9' }], ...grupos[g].map((p) => [p.nome, p.enc != null ? p.enc : '', '', '', '', ''])]),
@@ -11445,14 +11526,14 @@ async function abrirFichaManual() {
     ${fichaManualHtml(d)}`;
   document.body.appendChild(ov);
   ov.querySelector('[data-acao="fechar"]').onclick = () => ov.remove();
-  ov.querySelector('[data-acao="excel"]').onclick = () => descarregarBlob(fichaManualXlsx(d), nomeFicheiroXlsx(['Ficha', d.loja, d.data, d.turno]));
+  ov.querySelector('[data-acao="excel"]').onclick = () => descarregarBlob(fichaManualXlsx(d), nomeFicheiroXlsx(['Ficha', d.loja]));
   ov.querySelector('[data-acao="imprimir"]').onclick = () => {
     const fr = document.createElement('iframe');
     fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
     document.body.appendChild(fr);
     const doc = fr.contentDocument;
     doc.open();
-    doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>Ficha do turno ${escapeHtml(d.data ? xlDataPt(d.data) : '')}</title><style>
+    doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>Ficha do turno</title><style>
       @page { size: A4; margin: 10mm; } html, body { margin: 0; background: #fff; } ${TALAO_A4_CSS}${FICHA_CSS}
     </style></head><body>${fichaManualHtml(d)}</body></html>`);
     doc.close();
@@ -11699,6 +11780,7 @@ function garantirBotoesEcraInteiro() {
       + '<button type="button" class="btn btn-ghost btn-sm" title="Imprimir talão: Validação do stock, Produtos vendidos, Caixa, Movimentos do turno e Observações" onclick="runAction(event, abrirTalaoTurno)" style="margin-right:6px">🖨️ Talão</button>'
       + '<button type="button" class="btn btn-ghost btn-sm" title="Relatório do turno numa folha A4 (impressora normal), em ecrã inteiro" onclick="runAction(event, abrirFolhaA4Turno)" style="margin-right:6px">📄 Folha A4</button>'
       + '<button type="button" class="btn btn-ghost btn-sm" title="Ficha em branco para preencher à mão (imprimir, PDF ou Excel)" onclick="runAction(event, abrirFichaManual)" style="margin-right:6px">🗒️ Ficha em branco</button>'
+      + (['admin', 'gestor'].includes(S.user && S.user.role) ? '<button type="button" class="btn btn-ghost btn-sm" title="Preços em vigor neste turno — alterar a partir deste turno" onclick="runAction(event, abrirPrecosTurno)" style="margin-right:6px">💲 Preços</button>' : '')
       + '<button type="button" class="btn btn-ghost btn-sm" title="Mostrar o conteúdo desta aba em ecrã inteiro" onclick="alternarTurnoEcraInteiro(true)">⛶ Ecrã inteiro</button>';
     p.insertBefore(w, p.firstChild);
   });

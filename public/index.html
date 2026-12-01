@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-12-01-troca-auto">
+<html lang="pt" data-stockos-ui="2026-12-01-barris-selados">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -13610,9 +13610,39 @@ function renderRelatorioFino() {
       <label style="${LB}">🛢️ Quantas vezes o barril foi trocado neste turno <span style="color:#64748b">(sai vazio, entra novo)</span></label>
       <input type="number" id="tc-total" min="${r.trocas}" step="1" inputmode="numeric" value="${r.trocas}" onchange="runAction(event, registarTrocaBarrilCampos)" style="${IN}">
     </div>` : '';
+  // 🛢️ Barris selados (novos, por usar): Encontrado + Entradas − usados nas
+  // trocas − perdas = Deixado. Vem da linha do barril selado na folha.
+  const seladoHtml = (() => {
+    const ehSelado = (n) => /barril/i.test(String(n || '')) && /(selad|cheio)/i.test(String(n || '')) && !isFinoBarrilNome(n);
+    const row = ((S.turnoData && S.turnoData.stock) || []).find((x) => ehSelado(x.produto_nome));
+    if (!row) return '';
+    const pid = prodIdKey(row.produto_id);
+    const b = (stockBuf && stockBuf[pid]) || {};
+    const n = (v) => (v === null || v === undefined || v === '' ? NaN : parseFloat(v));
+    const enc = n(b.encontrado != null ? b.encontrado : row.encontrado);
+    let ent = 0, usados = 0, perdas = 0;
+    const raw = window.__mvEntradasRaw && window.__mvEntradasRaw.tid === String(S.turnoData.id) ? window.__mvEntradasRaw.rows : [];
+    raw.filter((x) => prodIdKey(x.produto_id) === pid).forEach((x) => {
+      const q = parseFloat(x.quantidade) || 0;
+      if (x.tipo !== 'tirar') ent += q;
+      else if (String(x.notas || '').startsWith('CONSUMO::')) usados += q;
+      else perdas += q;
+    });
+    const deixado = Number.isFinite(enc) ? enc + ent - usados - perdas : NaN;
+    const f = (v) => (Number.isFinite(v) ? fmtNum(v) : '—');
+    const box = (rot, v, cor) => `<div style="flex:1;min-width:70px;background:#0b1220;border:1px solid #334155;border-radius:8px;padding:6px 8px;text-align:center">
+        <div style="font-size:10px;color:#94a3b8;text-transform:uppercase">${rot}</div><div style="font-size:18px;font-weight:700;color:${cor || '#f1f5f9'}">${v}</div></div>`;
+    return `<div style="border:1px solid #334155;border-radius:10px;padding:10px;margin-bottom:12px">
+      <div style="font-weight:700;color:#cbd5e1;margin-bottom:6px">🛢️ Barris selados <span style="font-weight:400;color:#94a3b8;font-size:12px">(novos, por usar)</span></div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        ${box('Encontrado', f(enc))}${box('Entraram', ent ? '+' + f(ent) : '0', '#86efac')}${box('Usados nas trocas', usados ? '−' + f(usados) : '0', '#fbbf24')}${perdas ? box('Perdas', '−' + f(perdas), '#f87171') : ''}${box('Ficam', f(deixado), '#93c5fd')}
+      </div>
+      <div style="font-size:11px;color:#64748b;margin-top:6px">Barris que chegaram: regista em 🔄 Entradas e Saídas (Produto → «${escapeHtml(row.produto_nome)}» → Entrada).</div>
+    </div>`;
+  })();
   const dif = r.ok ? r.difKg : NaN;
   const cor = Math.abs(dif) < 0.1 ? '#86efac' : dif > 0 ? '#f87171' : '#fb923c';
-  mount.innerHTML = `${trocaHtml}${camposHtml}
+  mount.innerHTML = `${seladoHtml}${trocaHtml}${camposHtml}
     <div style="border-top:1px solid #334155;padding-top:10px;font-size:13px;line-height:1.75">
       <div style="font-weight:700;color:#cbd5e1;margin-bottom:4px">📋 Relatório do Fino Barril</div>
       ${L('Peso encontrado', Number.isFinite(r.enc) ? `${fmtNum(r.enc)} kg` : '<span style="color:#64748b">—</span>')}

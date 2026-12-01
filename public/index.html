@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-12-01-ficha-sem-data">
+<html lang="pt" data-stockos-ui="2026-12-01-ficha-sem-enc">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -11435,7 +11435,7 @@ function fichaManualHtml(d) {
   ['menu', 'ingredientes', 'bebida', 'outro'].filter((g) => grupos[g]).forEach((g) => {
     linhasStock.push(catRow(cats[g] || 'Outros')); catDe.push(null);
     grupos[g].forEach((p) => catDe.push(cats[g] || 'Outros'));
-    grupos[g].forEach((p) => linhasStock.push(`<tr class="fx-p"><td>${e(p.nome)}</td><td style="text-align:right;color:#444">${p.enc != null ? tlMil(fmtNum(p.enc)) : ''}</td><td></td><td></td><td></td><td></td></tr>`));
+    grupos[g].forEach((p) => linhasStock.push(`<tr class="fx-p"><td>${e(p.nome)}</td><td></td><td></td><td></td><td></td><td></td></tr>`));
   });
   linhasStock.push(catRow('Produtos novos')); catDe.push(null);
   for (let k = 0; k < 4; k++) { linhasStock.push('<tr class="fx-p"><td></td><td></td><td></td><td></td><td></td><td></td></tr>'); catDe.push('Produtos novos'); }
@@ -11456,13 +11456,13 @@ function fichaManualHtml(d) {
     <div class="fx-pess fx-livre">${'<div>Nome:</div>'.repeat(6)}</div>
 
     <h2>2. Stock</h2>
-    <div class="fx-nota">Encontrado já vem do turno anterior. Venda = Encontrado + Entrada − Saída − Deixado.</div>
+    <div class="fx-nota">Encontrado = o que ficou (Deixado) no turno anterior. Venda = Encontrado + Entrada − Saída − Deixado.</div>
     <div class="fx-2col">${meiaTabela(linhasStock.slice(0, meio))}${meiaTabela(direita)}</div>
 
     <div class="fx-2col">
       <div><h2>3. Fino Barril</h2>
         <div class="fx-nota">Vasilhame ${fmtNum(c.tara)} kg · selado ${fmtNum(c.cheio)} kg · barril do meio ${FINO_KG_BARRIL_MEIO} kg · copo ${fmtNum(c.kg_copo)} kg</div>
-        ${kv([['Peso do barril encontrado (kg)', d.encFino != null ? `<b>${fmtNum(d.encFino)}</b> (turno anterior)` : ''], ['⚖️ Peso do barril deixado (kg)'], ['🗑️ Fino desperdiçado (kg)'], ['Barris selados contados'], ['Trocas de barril (quantas)'], ['🍺 Copos de fino vendidos'], ['💰 Valor vendido de Fino (Kz)']])}</div>
+        ${kv([['Peso do barril encontrado (kg)'], ['⚖️ Peso do barril deixado (kg)'], ['🗑️ Fino desperdiçado (kg)'], ['Barris selados contados'], ['Trocas de barril (quantas)'], ['🍺 Copos de fino vendidos'], ['💰 Valor vendido de Fino (Kz)']])}</div>
       <div><h2>6. Caixa (contado no fecho)</h2>
         <div class="fx-nota">Guardar o recibo de fecho do TPA.</div>
         ${kv([['TPA (Kz)'], ['Transferência (Kz)'], ['Dinheiro na gaveta (Kz)']])}</div>
@@ -11495,9 +11495,9 @@ function fichaManualXlsx(d) {
     ['Data', '', 'Turno', '', 'Responsável', ''], [],
     sub('1. Quem trabalhou'), [H('Nome'), H('Função / notas')], ...Array.from({ length: 6 }, () => ['', '']), [],
     sub('2. Stock (Venda = Encontrado + Entrada − Saída − Deixado)'), [H('Produto'), H('Encontrado'), H('Entrada'), H('Saída'), H('Deixado'), H('Venda')],
-    ...['menu', 'ingredientes', 'bebida', 'outro'].filter((g) => grupos[g]).flatMap((g) => [[{ v: cats[g] || 'Outros', b: true, fundo: 'D9D9D9' }], ...grupos[g].map((p) => [p.nome, p.enc != null ? p.enc : '', '', '', '', ''])]),
+    ...['menu', 'ingredientes', 'bebida', 'outro'].filter((g) => grupos[g]).flatMap((g) => [[{ v: cats[g] || 'Outros', b: true, fundo: 'D9D9D9' }], ...grupos[g].map((p) => [p.nome, '', '', '', '', ''])]),
     [{ v: 'Produtos novos (escrever o nome)', b: true, fundo: 'D9D9D9' }], ...Array.from({ length: 4 }, () => ['', '', '', '', '', '']), [],
-    sub('3. Fino Barril'), ['Peso do barril encontrado (kg)', d.encFino != null ? d.encFino : ''], ['Peso do barril deixado (kg)', ''], ['Fino desperdiçado (kg)', ''], ['Barris selados contados', ''], ['Trocas de barril (quantas)', ''], ['Copos de fino vendidos', ''], ['Valor vendido de Fino (Kz)', ''],
+    sub('3. Fino Barril'), ['Peso do barril encontrado (kg)', ''], ['Peso do barril deixado (kg)', ''], ['Fino desperdiçado (kg)', ''], ['Barris selados contados', ''], ['Trocas de barril (quantas)', ''], ['Copos de fino vendidos', ''], ['Valor vendido de Fino (Kz)', ''],
     [{ v: 'OBS do Fino Barril', b: true }], [''], [''], [],
     sub('4. Entradas e saídas de produtos (A = armazém, C = compra, P = perda)'), [H('Nº'), H('Produto'), H('Tipo'), H('Quantidade'), H('Preço pago (Kz)'), H('Nota')], ...vaz(10, 5), [],
     sub('5. Entradas e saídas de dinheiro'), [H('Nº'), H('Saída / Entrada'), H('Descrição'), H('Valor (Kz)')], ...vaz(8, 3), [],

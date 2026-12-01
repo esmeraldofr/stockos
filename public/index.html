@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-12-01-fino-caixa">
+<html lang="pt" data-stockos-ui="2026-12-01-troca-campos">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -12548,7 +12548,7 @@ function ptRegistosTroca(tr, fb, selado) {
   if (resto > 0) regs.push({ sufixo: 'a', body: { produto_id: fb.id, tipo: 'tirar', origem: 'armazem', preco: 0, quantidade: resto,
     notas: `Barril retirado SEM acabar — motivo: ${tr.motivo} (pesou ${fmtNum(ptNum(tr.pesoSai))} kg; resto de cerveja ${fmtNum(resto)} kg)` } });
   const novo = tr.entra !== 'usado';
-  const liq = novo ? c.cheio - c.tara : Math.round(Math.max(0, (ptNum(tr.pesoEntra) || 0) - c.tara) * 1000) / 1000;
+  const liq = novo ? Math.round((c.cheio - c.tara) * 1000) / 1000 : Math.round(Math.max(0, (ptNum(tr.pesoEntra) || 0) - c.tara) * 1000) / 1000;
   const extra = tr.saiu === 'sem' ? ` · trocou barril não acabado (${tr.motivo})` : '';
   regs.push({ sufixo: 'b', body: { produto_id: fb.id, tipo: 'entrada', origem: 'armazem', preco: 0, quantidade: liq,
     notas: novo ? `Barril novo (${fmtNum(c.cheio - c.tara)} kg líquidos; cheio ${fmtNum(c.cheio)} kg − tara ${fmtNum(c.tara)} kg)${extra}`
@@ -13435,6 +13435,51 @@ async function guardarFinoDesperdicio(valor) {
     setTimeout(() => turnoMsgIdle(), 1600);
   } catch (e) { turnoMsgErr(e.message); }
 }
+/** 🛢️ Troca de barril a partir dos campos do cartão do Fino (Caixa):
+ *  valida e grava os mesmos registos do «Preencher turno». */
+async function registarTrocaBarrilCampos() {
+  const t = S.turnoData;
+  if (!t || !S.turnoCanEdit) throw new Error('O turno não está aberto.');
+  const fbRow = (t.stock || []).find((x) => isFinoBarrilNome(x.produto_nome));
+  if (!fbRow) throw new Error('Este turno não tem Fino Barril na folha de stock.');
+  const v = (id) => String((document.getElementById(id) || {}).value || '').trim();
+  const tr = { saiu: v('tc-saiu') || 'acabou', entra: v('tc-entra') || 'novo', motivo: v('tc-motivo'), pesoSai: v('tc-pesoSai'), pesoEntra: v('tc-pesoEntra') };
+  const cf = finoCfg();
+  const num = (x) => { const n = parseFloat(String(x).replace(',', '.')); return Number.isFinite(n) ? n : null; };
+  if (tr.saiu === 'sem') {
+    if (!tr.motivo) { alert('Indica o motivo de o barril sair sem acabar.'); return; }
+    const ps = num(tr.pesoSai);
+    if (ps == null || ps < cf.tara || ps > cf.cheio + 5) { alert(`Peso do barril que sai: entre ${fmtNum(cf.tara)} e ${fmtNum(cf.cheio)} kg.`); return; }
+  }
+  if (tr.entra === 'usado') {
+    const pe = num(tr.pesoEntra);
+    if (pe == null || pe <= cf.tara || pe > cf.cheio + 5) { alert(`Peso do barril que entra: entre ${fmtNum(cf.tara)} e ${fmtNum(cf.cheio)} kg.`); return; }
+  }
+  const seladoNome = (n) => /barril/i.test(String(n || '')) && /(selad|cheio)/i.test(String(n || '')) && !isFinoBarrilNome(n);
+  const seladoRow = (t.stock || []).find((x) => seladoNome(x.produto_nome));
+  const seladoCat = seladoRow ? null : (posCacheRead('stockos.cache.produtosPos') || []).find((x) => x && x.ativo !== false && seladoNome(x.nome));
+  const selado = seladoRow ? { id: seladoRow.produto_id } : (seladoCat ? { id: seladoCat.id } : null);
+  const { regs } = ptRegistosTroca(tr, { id: fbRow.produto_id }, selado);
+  if (!confirm(`Registar a troca de barril?\nSai: ${tr.saiu === 'sem' ? `SEM acabar (${tr.motivo}, ${tr.pesoSai} kg)` : 'acabou (vazio)'}\nEntra: ${tr.entra === 'usado' ? `usado (${tr.pesoEntra} kg)` : 'novo (cheio)'}${tr.entra !== 'usado' && selado ? '\nConsumido: 1 barril selado' : ''}`)) return;
+  for (const rg of regs) {
+    await apiEscrita('POST', `/turnos/${t.id}/entradas`, rg.body, { tid: t.id, desc: 'Troca de barril de Fino', extra: { produto_nome: 'Fino' } });
+  }
+  turnoMsgOk('Troca de barril registada.');
+  setTimeout(() => turnoMsgIdle(), 2000);
+  // Entrada do Fino Barril (e do selado) na folha + relatório.
+  try {
+    const rows = await api('GET', `/turnos/${t.id}/entradas`).catch(() => {
+      try { return aplicarEscritasOffline(comLojaNoPath(`/turnos/${t.id}/entradas`), []); } catch (_) { return []; }
+    });
+    [fbRow.produto_id, selado && selado.id].filter(Boolean).forEach((id) => {
+      const pid = prodIdKey(id);
+      const soma = atualizarCelulasEntradaSaida(pid, rows);
+      if (stockBuf[pid]) stockBuf[pid].entrada = soma;
+    });
+    await loadRegistosMovimentosSection(t.id, t.stock || [], true);
+  } catch (_) {}
+  renderRelatorioFino();
+}
 /** Copos de fino e valor contados à mão (guardados por turno). */
 async function guardarFinoManual(campo, valor) {
   const tid = S.turnoData && String(S.turnoData.id);
@@ -13465,8 +13510,7 @@ function renderRelatorioFino() {
     const pidB = String(barrilRow.produto_id).replace(/[^0-9a-zA-Z-]/g, '');
     const bt = (estilo, titulo, onclick, html) => `<button type="button" class="btn btn-sm" style="${estilo}" title="${titulo}" onclick="${onclick}">${html}</button>`;
     acoes.innerHTML =
-      (S.turnoCanEdit ? bt('background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.5);color:#86efac', 'Regista a troca de barril (soma os kg líquidos ao Fino Barril)', `runAction(event, () => adicionarFinoBarrilNovo('${pidB}'))`, '🛢️ Troca de barril<span id="troca-barril-count" style="display:none;margin-left:7px;background:rgba(34,197,94,0.3);border-radius:999px;padding:1px 8px;font-size:11px;font-weight:700"></span>') : '')
-      + bt('background:rgba(59,130,246,0.12);border:1px solid rgba(59,130,246,0.5);color:#93c5fd', 'Calcular copos a partir do peso do barril', 'runAction(event, abrirCalculadoraCopos)', '🧮 Calcular copos')
+      bt('background:rgba(59,130,246,0.12);border:1px solid rgba(59,130,246,0.5);color:#93c5fd', 'Calcular copos a partir do peso do barril', 'runAction(event, abrirCalculadoraCopos)', '🧮 Calcular copos')
       + bt('background:rgba(16,185,129,0.12);border:1px solid rgba(16,185,129,0.5);color:#6ee7b7', 'Peso esperado do barril a partir do balcão', 'runAction(event, abrirCalculadoraBalcao)', '🧾 Cálculo do Fino');
     if (S.turnoData) atualizarContadorTrocasBarril(S.turnoData.id, pidB).catch(() => {});
   }
@@ -13502,9 +13546,24 @@ function renderRelatorioFino() {
       ${campo('🍺 Copos de fino vendidos (contagem manual)', man.copos, "guardarFinoManual('copos', this.value)", 'copos')}
       ${campo('💰 Valor do fino vendido (Kz, manual)', man.valor, "guardarFinoManual('valor', this.value)", 'Kz')}
     </div>`;
+  // 🛢️ Troca de barril como campos (os mesmos registos do antigo diálogo).
+  const selT = (id, ops, onch) => `<select id="${id}" ${onch ? `onchange="${onch}"` : ''} style="${IN}">${ops.map(([a, b2]) => `<option value="${a}">${b2}</option>`).join('')}</select>`;
+  const trocaHtml = S.turnoCanEdit ? `<div style="border:1px solid #334155;border-radius:10px;padding:10px;margin-bottom:12px">
+      <div style="font-weight:700;color:#cbd5e1;margin-bottom:6px">🛢️ Troca de barril${r.trocas ? ` <span style="font-weight:400;color:#94a3b8">(${r.trocas} registada${r.trocas === 1 ? '' : 's'} neste turno)</span>` : ''}</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+        <div><label style="${LB}">Barril que SAI</label>${selT('tc-saiu', [['acabou', 'Acabou (vazio)'], ['sem', 'Saiu SEM acabar']], "document.getElementById('tc-sem').style.display=this.value==='sem'?'grid':'none'")}</div>
+        <div><label style="${LB}">Barril que ENTRA</label>${selT('tc-entra', [['novo', 'Novo (cheio)'], ['usado', 'Usado (já aberto)']], "document.getElementById('tc-usado').style.display=this.value==='usado'?'block':'none'")}</div>
+      </div>
+      <div id="tc-sem" style="display:none;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px">
+        <div><label style="${LB}">Motivo</label><input type="text" id="tc-motivo" placeholder="ex.: avaria" style="${IN}"></div>
+        <div><label style="${LB}">Peso do que sai (kg)</label><input type="number" step="any" inputmode="decimal" id="tc-pesoSai" placeholder="ex.: 30,5" style="${IN}"></div>
+      </div>
+      <div id="tc-usado" style="display:none;margin-top:6px"><label style="${LB}">Peso do que entra (kg)</label><input type="number" step="any" inputmode="decimal" id="tc-pesoEntra" placeholder="ex.: 45" style="${IN}"></div>
+      <button type="button" class="btn btn-success" style="width:100%;margin-top:8px" onclick="runAction(event, registarTrocaBarrilCampos)">🛢️ Registar troca de barril</button>
+    </div>` : '';
   const dif = r.ok ? r.difKg : NaN;
   const cor = Math.abs(dif) < 0.1 ? '#86efac' : dif > 0 ? '#f87171' : '#fb923c';
-  mount.innerHTML = `${camposHtml}
+  mount.innerHTML = `${trocaHtml}${camposHtml}
     <div style="border-top:1px solid #334155;padding-top:10px;font-size:13px;line-height:1.75">
       <div style="font-weight:700;color:#cbd5e1;margin-bottom:4px">📋 Relatório do Fino Barril</div>
       ${L('Peso encontrado', Number.isFinite(r.enc) ? `${fmtNum(r.enc)} kg` : '<span style="color:#64748b">—</span>')}

@@ -6044,21 +6044,7 @@ app.post('/api/turnos/:id/fechar', auth, async (req, res) => {
           'Regista pelo menos uma pessoa em «Quem realmente trabalhou» (separador Escala) antes de fechar o turno.'
       });
     }
-    // TPA > 0 exige a foto do recibo de fecho do TPA. (Verifica a coluna
-    // ANTES do SELECT — um SELECT falhado abortaria a transacção.)
-    if (await tpaFotoDisponivel()) {
-      const cx = await client.query(
-        `SELECT tpa, COALESCE(tpa_foto_url,'') AS tpa_foto_url FROM turno_caixa WHERE turno_id=$1`,
-        [turnoId]
-      );
-      const tpaV = cx.rows.length ? parseFloat(cx.rows[0].tpa) : NaN;
-      if (Number.isFinite(tpaV) && tpaV > 0 && !cx.rows[0].tpa_foto_url) {
-        await client.query('ROLLBACK');
-        return res.status(400).json({
-          erro: 'Registaste valor no TPA — anexa a foto do recibo de fecho do TPA (aba 💰 Caixa) antes de fechar o turno.'
-        });
-      }
-    }
+    // A foto do recibo de fecho do TPA é opcional (não bloqueia o fecho).
     // CHECKLIST: nenhum turno fecha com tarefas de abertura/fecho por
     // fazer. Config por empresa; sem config, não bloqueia nada.
     {
@@ -6767,7 +6753,7 @@ app.put('/api/turnos/:id/notas-admin', auth, requireRole('admin'), async (req, r
   } catch (e) { res.status(500).json({ erro: e.message }); }
 });
 
-// ── Foto do recibo de fecho do TPA (obrigatória para fechar turno com TPA > 0) ──
+// ── Foto do recibo de fecho do TPA (opcional) ──
 let turnoCaixaTpaFotoReady = false;
 async function ensureTurnoCaixaTpaFoto() {
   if (turnoCaixaTpaFotoReady) return;

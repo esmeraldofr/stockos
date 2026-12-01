@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-12-01-botoes-admin">
+<html lang="pt" data-stockos-ui="2026-12-01-outros-vendaveis">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -3227,6 +3227,12 @@ let bebidaProdPrecos = {}; // { produto_id: preco } para calcular total
 let bebidaCopoProdIds = []; // bebidas vendidas por copo (stock em kg)
 let bebidaCopoCfg = {}; // id -> { kgPorCopo, preco, qtdPacote, precoPacote }
 let avulsoProdIds = []; // ids dos ingredientes com venda_avulso=true
+/** Vende-se ao balcão fora de Menu/Bebidas: «venda avulso» ou produto de
+ *  Outros marcado «Vende-se ao cliente» (ex.: Heineken lata, Vinho Taça). */
+function vendeAvulsoBalcao(p) {
+  if (!p || p.categoria === 'menu' || p.categoria === 'bebida' || isFinoBarrilNome(p.nome)) return false;
+  return !!p.venda_avulso || (p.vendavel === true && p.categoria !== 'ingredientes');
+}
 let vendasProdPrecos = {}; // { produto_id: preco } para todos os produtos de vendas
 /** Nome a partir do catálogo (evita «Produto uuid» quando stock e vendas diferem no id). */
 let vendasProdNomes = {};
@@ -8624,7 +8630,7 @@ async function loadVendasMenu(turnoId, canEdit, opts) {
     });
     const menuProds   = prods.filter(p => p.categoria === 'menu');
     const bebidaProds = prods.filter(p => p.categoria === 'bebida').filter((p) => !isFinoBarrilNome(p.nome));
-    const avulsoProds = prods.filter(p => p.venda_avulso && p.categoria !== 'menu' && p.categoria !== 'bebida');
+    const avulsoProds = prods.filter((p) => vendeAvulsoBalcao(p));
     vendasProdNomes = {};
     prods.forEach((p) => {
       const id = prodIdKey(p.id);
@@ -9913,7 +9919,7 @@ function computeIrregularidadesSnapshot(turno, vendasRows, produtos, receitas, d
   });
   const menuProds = produtos.filter((p) => p.categoria === 'menu');
   const bebidaProds = produtos.filter((p) => p.categoria === 'bebida').filter((p) => !isFinoBarrilNome(p.nome));
-  const avulsoProds = produtos.filter((p) => p.venda_avulso && p.categoria !== 'menu' && p.categoria !== 'bebida');
+  const avulsoProds = produtos.filter((p) => vendeAvulsoBalcao(p));
   const menuProdIdsL = menuProds.map((p) => p.id);
   const avulsoProdIdsL = avulsoProds.map((p) => p.id);
   const vendasProdPrecosL = {};
@@ -11423,7 +11429,7 @@ async function dadosFichaTurno() {
     data: t ? String(S.date || t.data).slice(0, 10) : '',
     turno: t ? turnoLabel(t.nome).replace(/^[^\p{L}]+/u, '') : '',
     pessoas: (Array.isArray(pessoas) ? pessoas : []).map((p) => p.nome),
-    venda: lista.filter((p) => p.categoria === 'menu' || (p.categoria === 'bebida' && !isFinoBarrilNome(p.nome)) || p.venda_avulso)
+    venda: lista.filter((p) => p.categoria === 'menu' || (p.categoria === 'bebida' && !isFinoBarrilNome(p.nome)) || vendeAvulsoBalcao(p))
       .sort((a, b) => String(a.nome).localeCompare(String(b.nome), 'pt')),
     // Produtos da folha de Stock do turno, por categoria (para a secção 4).
     folha: ((t && t.stock) || []).map((r) => ({ nome: r.produto_nome, categoria: r.categoria || 'outro',
@@ -12415,7 +12421,7 @@ async function ptCarregarTurno() {
 
 function ptOpcoesProdutos(sel, paraPedido) {
   const lista = PT.produtos.filter((p) => (paraPedido
-    ? (p.categoria === 'menu' || (p.categoria === 'bebida' && !isFinoBarrilNome(p.nome)) || p.venda_avulso)
+    ? (p.categoria === 'menu' || (p.categoria === 'bebida' && !isFinoBarrilNome(p.nome)) || vendeAvulsoBalcao(p))
     : true));
   const grupos = { menu: 'Menu', bebida: 'Bebidas', ingredientes: 'Ingredientes', outros: 'Outros' };
   const porCat = {};

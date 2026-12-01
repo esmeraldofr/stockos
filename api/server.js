@@ -5894,13 +5894,13 @@ app.get('/api/turnos/:id/precos', auth, async (req, res) => {
               ${_sqlUsePrecoHistorico ? `EXISTS (SELECT 1 FROM produto_preco_historico h WHERE h.produto_id = p.id AND h.valid_from = t.data AND h.valid_from_turno = t.nome)` : 'false'} AS mudou_neste_turno
          FROM produtos p JOIN turnos t ON t.id = $1
         WHERE p.ativo = true AND p.empresa_id = $2
-          AND (p.categoria IN ('menu','bebida') OR COALESCE(p.venda_avulso,false))
+          AND (p.categoria IN ('menu','bebida') OR COALESCE(p.venda_avulso,false) OR (COALESCE(p.vendavel,false) AND p.categoria <> 'ingredientes'))
           AND lower(trim(p.nome)) <> 'fino barril'
         ORDER BY p.categoria, p.nome`, [req.params.id, empresaDe(req)],
       `SELECT p.id, p.nome, p.categoria, COALESCE(p.qtd_copos_pacote,0)::int AS qtd_copos_pacote,
               ${sqlPPrecoNaData()} AS preco, ${sqlPPacoteNaData()} AS preco_copos_pacote, false AS mudou_neste_turno
          FROM produtos p JOIN turnos t ON t.id = $1
-        WHERE p.ativo = true AND (p.categoria IN ('menu','bebida') OR COALESCE(p.venda_avulso,false))
+        WHERE p.ativo = true AND (p.categoria IN ('menu','bebida') OR COALESCE(p.venda_avulso,false) OR (COALESCE(p.vendavel,false) AND p.categoria <> 'ingredientes'))
           AND lower(trim(p.nome)) <> 'fino barril'
         ORDER BY p.categoria, p.nome`, [req.params.id]
     );
@@ -7843,7 +7843,7 @@ app.get('/api/turnos/:id/vendas', auth, async (req, res) => {
 
 async function produtoPermitePedidoVenda(client, produto_id) {
   const r = await client.query(
-    `SELECT categoria, venda_avulso, venda_por_copo, kg_por_copo, nome FROM produtos WHERE id=$1`,
+    `SELECT categoria, venda_avulso, venda_por_copo, kg_por_copo, nome, vendavel FROM produtos WHERE id=$1`,
     [produto_id]
   );
   if (!r.rows.length) return { ok: false, msg: 'Produto inválido' };
@@ -7858,6 +7858,8 @@ async function produtoPermitePedidoVenda(client, produto_id) {
     return { ok: true };
   }
   if (p.venda_avulso === true && p.categoria !== 'menu' && p.categoria !== 'bebida') return { ok: true };
+  // Outros marcado «Vende-se ao cliente» (ex.: Heineken lata, Vinho Taça).
+  if (p.vendavel === true && p.categoria !== 'ingredientes') return { ok: true };
   return { ok: false, msg: 'Este produto não pode ser vendido em pedido ao balcão' };
 }
 

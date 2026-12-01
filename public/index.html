@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-12-01-trocas-baixar">
+<html lang="pt" data-stockos-ui="2026-12-01-selados-manual">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -10698,6 +10698,7 @@ function linhasFinoTurno(sec) {
     [{ v: `Copos vendidos (÷ ${fmtNum(fr.kgCopo)} kg)`, b: true }, { v: fr.coposVend, b: true }],
     ...(fr.coposManual != null ? [['Copos contados (manual)', fr.coposManual]] : []),
     ...(fr.valorManual != null ? [['Valor do fino contado (Kz, manual)', fr.valorManual]] : []),
+    ...(fr.seladosManual != null ? [['Barris selados contados (manual)', fr.seladosManual]] : []),
     [],
     [XL_H('Vendido no balcão'), XL_H('Qtd'), XL_H('Kg por unid.'), XL_H('Kg'), XL_H('Valor (Kz)')],
     ...fr.vendas.map((x) => [x.nome, x.qtd, x.kgc, x.kg, x.valor]),
@@ -10971,6 +10972,7 @@ function talaoTurnoLinhas(sec, W) {
       addLR(`Copos (/${tlFmtNum(fr.kgCopo)})`, `${tlFmtNum(fr.coposVend)}`, 'b');
       if (fr.coposManual != null) addLR('Copos contados (manual)', tlFmtNum(fr.coposManual));
       if (fr.valorManual != null) addLR('Valor contado (manual)', tlKz(fr.valorManual));
+      if (fr.seladosManual != null) addLR('Barris selados contados', tlFmtNum(fr.seladosManual));
       add('-'.repeat(W));
       if (fr.vendas.length) tabela([{ h: 'Balcao', flex: true }, { h: 'Qtd', al: 'r' }, { h: 'Kg', al: 'r' }, { h: 'Valor', al: 'r' }],
         fr.vendas.map((x) => ({ c: [x.nome, tlFmtNum(x.qtd), tlFmtNum(x.kg), tlFmtNum(x.valor)] })).concat([{ c: ['Total balcao', '', tlFmtNum(fr.kgBalcao), tlFmtNum(fr.valorBalcao)], s: 'b' }]));
@@ -12317,7 +12319,7 @@ let PT = null;
 function ptChave() { return `${PT_DRAFT_KEY}:${lojaAtivaId()}:${PT.data}:${PT.nome}`; }
 function ptGuardarRascunho() {
   if (!PT || !PT.data || !PT.nome) return;
-  const r = { equipa: PT.equipa, pedidos: PT.pedidos, trocas: PT.trocas, trocasTotal: PT.trocasTotal, finoDeixado: PT.finoDeixado, finoEnc: PT.finoEnc, finoDesp: PT.finoDesp, finoCopos: PT.finoCopos, finoValor: PT.finoValor, stockMovs: PT.stockMovs, dinheiroMovs: PT.dinheiroMovs,
+  const r = { equipa: PT.equipa, pedidos: PT.pedidos, trocas: PT.trocas, trocasTotal: PT.trocasTotal, finoDeixado: PT.finoDeixado, finoEnc: PT.finoEnc, finoDesp: PT.finoDesp, finoCopos: PT.finoCopos, finoValor: PT.finoValor, finoSelados: PT.finoSelados, stockMovs: PT.stockMovs, dinheiroMovs: PT.dinheiroMovs,
     caixa: PT.caixa, notas: PT.notas, notasAdmin: PT.notasAdmin, done: PT.done, mexeu: PT.mexeu };
   try { localStorage.setItem(ptChave(), JSON.stringify(r)); } catch (_) {}
 }
@@ -12365,7 +12367,7 @@ async function abrirPreencherTurno(opts) {
 
 /** Turno da data/nome escolhidos (se já existe) + rascunho guardado. */
 async function ptCarregarTurno() {
-  PT.turno = null; PT.existentes = null; PT.turnoFull = null; PT.finoDeixado = ''; PT.finoEnc = ''; PT.finoDesp = ''; PT.finoCopos = ''; PT.finoValor = '';
+  PT.turno = null; PT.existentes = null; PT.turnoFull = null; PT.finoDeixado = ''; PT.finoEnc = ''; PT.finoDesp = ''; PT.finoCopos = ''; PT.finoValor = ''; PT.finoSelados = '';
   PT.equipa = []; PT.pedidos = []; PT.trocas = []; PT.trocasTotal = ''; PT.stockMovs = []; PT.dinheiroMovs = [];
   PT.caixa = { tpa: '', transf: '', din: '' }; PT.notas = ''; PT.notasAdmin = ''; PT.done = {}; PT.mexeu = {}; PT.tpaFoto = null; PT.ok = false; PT.msg = '';
   if (!PT.data || !PT.nome) return;
@@ -12396,6 +12398,7 @@ async function ptCarregarTurno() {
     if (fc && fc.encontrado != null) PT.finoEnc = String(fc.encontrado);
     if (fc && fc.copos_manual != null) PT.finoCopos = String(fc.copos_manual);
     if (fc && fc.valor_manual != null) PT.finoValor = String(fc.valor_manual);
+    if (fc && fc.selados_manual != null) PT.finoSelados = String(fc.selados_manual);
   }
   const r = ptLerRascunho();
   if (r) {
@@ -12411,7 +12414,7 @@ async function ptCarregarTurno() {
     if (PT.mexeu.finoDeix) PT.finoDeixado = r.finoDeixado ?? '';
     if (PT.mexeu.finoDesp) PT.finoDesp = r.finoDesp ?? '';
     if (PT.mexeu.finoEnc) PT.finoEnc = r.finoEnc ?? '';
-    if (PT.mexeu.finoMan) { PT.finoCopos = r.finoCopos ?? ''; PT.finoValor = r.finoValor ?? ''; }
+    if (PT.mexeu.finoMan) { PT.finoCopos = r.finoCopos ?? ''; PT.finoValor = r.finoValor ?? ''; PT.finoSelados = r.finoSelados ?? ''; }
   }
 }
 
@@ -12616,6 +12619,7 @@ function ptSecFino() {
       <div><label style="${PT_LBL}">⚖️ Peso do barril deixado (kg)</label><input type="number" inputmode="decimal" min="0" step="any" data-pt="fino-deix" value="${escapeHtml(String(PT.finoDeixado ?? ''))}" placeholder="pesa no fim do turno" style="${PT_IN}"></div>
       <div><label style="${PT_LBL}">🗑️ Fino desperdiçado (kg)</label><input type="number" inputmode="decimal" min="0" step="any" data-pt="fino-desp" value="${escapeHtml(String(PT.finoDesp ?? ''))}" placeholder="0" style="${PT_IN}"></div>
       <div><label style="${PT_LBL}">🍺 Copos de fino vendidos (contagem manual)</label><input type="number" inputmode="decimal" min="0" step="any" data-pt="fino-copos" value="${escapeHtml(String(PT.finoCopos ?? ''))}" placeholder="copos" style="${PT_IN}"></div>
+      <div><label style="${PT_LBL}">✍️ Barris selados contados (registo manual)</label><input type="number" inputmode="numeric" min="0" step="1" data-pt="fino-selados" value="${escapeHtml(String(PT.finoSelados ?? ''))}" placeholder="contados" style="${PT_IN}"></div>
       <div><label style="${PT_LBL}">💰 Valor do fino vendido (Kz, manual)</label><input type="number" inputmode="decimal" min="0" step="any" data-pt="fino-valor" value="${escapeHtml(String(PT.finoValor ?? ''))}" placeholder="Kz" style="${PT_IN}"></div>
     </div>
     <div id="pt-fino-rel" style="margin-top:14px;border-top:1px solid #334155;padding-top:10px;font-size:13px;line-height:1.75">
@@ -12741,6 +12745,7 @@ async function ptOnInput(e) {
   else if (k === 'fino-desp') { PT.finoDesp = v; PT.mexeu.finoDesp = true; }
   else if (k === 'fino-copos') { PT.finoCopos = v; PT.mexeu.finoMan = true; }
   else if (k === 'fino-valor') { PT.finoValor = v; PT.mexeu.finoMan = true; }
+  else if (k === 'fino-selados') { PT.finoSelados = v; PT.mexeu.finoMan = true; }
   else if (k === 'mov-prod') PT.stockMovs[i].produto_id = v;
   else if (k === 'mov-tipo') PT.stockMovs[i].tipo = v;
   else if (k === 'mov-qtd') PT.stockMovs[i].qtd = v;
@@ -12902,7 +12907,8 @@ async function ptGravar() {
     if (PT.mexeu.finoDesp) await api('PUT', `/turnos/${tid}/fino-calc`, { desperdicio: ptNum(PT.finoDesp) || 0 });
     if (PT.mexeu.finoEnc) await api('PUT', `/turnos/${tid}/fino-calc`, { encontrado: PT.finoEnc === '' ? null : ptNum(PT.finoEnc) });
     if (PT.mexeu.finoMan) await api('PUT', `/turnos/${tid}/fino-calc`, {
-      copos_manual: PT.finoCopos === '' ? null : ptNum(PT.finoCopos), valor_manual: PT.finoValor === '' ? null : ptNum(PT.finoValor)
+      copos_manual: PT.finoCopos === '' ? null : ptNum(PT.finoCopos), valor_manual: PT.finoValor === '' ? null : ptNum(PT.finoValor),
+      selados_manual: (PT.finoSelados ?? '') === '' ? null : ptNum(PT.finoSelados)
     });
     // 4. Entradas / saídas de produtos.
     for (const m of PT.stockMovs) {
@@ -13466,7 +13472,8 @@ function relatorioFinoBarril(t) {
     tara, cheio, enc, dei, trocas, conta, kgVend: conta.kg, desperdicio: conta.desp || 0, kgCopos: conta.kgCopos, coposVend: conta.copos,
     vendas, kgBalcao: r3(kgBalcao), coposBalcao: Math.round(kgBalcao / kgCopo * 10) / 10, valorBalcao, difKg: r3(difKg),
     kgCopo, difCopos: Math.round(difKg / kgCopo * 10) / 10, difKz: Math.round(difKg * kzPorKg), ok,
-    coposManual: manual.copos != null ? manual.copos : null, valorManual: manual.valor != null ? manual.valor : null
+    coposManual: manual.copos != null ? manual.copos : null, valorManual: manual.valor != null ? manual.valor : null,
+    seladosManual: manual.selados != null ? manual.selados : null
   };
 }
 /** Guarda o fino desperdiçado (kg) do turno aberto. */
@@ -13586,8 +13593,9 @@ async function guardarFinoManual(campo, valor) {
   S.__finoMan[tid] = { ...(S.__finoMan[tid] || {}), [campo]: x };
   renderRelatorioFino();
   try {
-    await api('PUT', `/turnos/${encodeURIComponent(tid)}/fino-calc`, { [campo === 'copos' ? 'copos_manual' : 'valor_manual']: x });
-    turnoMsgOk(campo === 'copos' ? 'Copos de fino guardados' : 'Valor do fino guardado');
+    const chave = { copos: 'copos_manual', valor: 'valor_manual', selados: 'selados_manual' }[campo];
+    await api('PUT', `/turnos/${encodeURIComponent(tid)}/fino-calc`, { [chave]: x });
+    turnoMsgOk({ copos: 'Copos de fino guardados', valor: 'Valor do fino guardado', selados: 'Barris selados contados guardados' }[campo]);
     setTimeout(() => turnoMsgIdle(), 1600);
   } catch (e) { turnoMsgErr(e.message); }
 }
@@ -13621,7 +13629,7 @@ function renderRelatorioFino() {
       if (Number.isFinite(x) && x > 0) S.__finoDesp[tid] = x;
       const num = (v) => (v == null || v === '' || !Number.isFinite(parseFloat(v)) ? null : parseFloat(v));
       S.__finoMan = S.__finoMan || {};
-      S.__finoMan[tid] = { copos: num(d && d.copos_manual), valor: num(d && d.valor_manual) };
+      S.__finoMan[tid] = { copos: num(d && d.copos_manual), valor: num(d && d.valor_manual), selados: num(d && d.selados_manual) };
       S.__finoEnc = S.__finoEnc || {};
       S.__finoEnc[tid] = num(d && d.encontrado);
       renderRelatorioFino();
@@ -13682,6 +13690,17 @@ function renderRelatorioFino() {
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         ${box('Encontrado', f(enc))}${box('Entraram', ent ? '+' + f(ent) : '0', '#86efac')}${box('Usados nas trocas', usados ? '−' + f(usados) : '0', '#fbbf24')}${perdas ? box('Perdas', '−' + f(perdas), '#f87171') : ''}${box('Ficam', f(deixado), '#93c5fd')}
       </div>
+      ${(() => {
+        const manS = ((S.__finoMan || {})[tid] || {}).selados;
+        const edS = S.turnoCanEdit || (S.user && S.user.role === 'admin') ? '' : 'disabled';
+        const dS = manS != null && Number.isFinite(deixado) ? manS - deixado : null;
+        return `<div style="display:flex;align-items:center;gap:8px;margin-top:8px;flex-wrap:wrap">
+          <label style="font-size:13px;color:#cbd5e1;flex:1;min-width:160px">✍️ Barris selados contados <small style="color:#64748b">(registo manual)</small></label>
+          <input type="number" min="0" step="1" inputmode="numeric" value="${manS == null ? '' : manS}" placeholder="contados" ${edS}
+            onchange="guardarFinoManual('selados', this.value)" style="width:110px;box-sizing:border-box;background:#0b1220;color:#f1f5f9;border:1px solid #334155;border-radius:8px;padding:7px 9px;text-align:right;font-size:15px">
+          ${dS != null ? `<span style="font-size:12px;color:${dS === 0 ? '#86efac' : '#fb923c'}">${dS === 0 ? '✓ bate com o sistema' : `${dS > 0 ? '+' : '−'}${fmtNum(Math.abs(dS))} vs sistema (${f(deixado)})`}</span>` : ''}
+        </div>`;
+      })()}
       <div style="font-size:11px;color:#64748b;margin-top:6px">Barris que chegaram: regista em 🔄 Entradas e Saídas (Produto → «${escapeHtml(row.produto_nome)}» → Entrada).</div>
     </div>`;
   })();

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-12-01-remover-movimentos">
+<html lang="pt" data-stockos-ui="2026-12-01-tpa-foto-opcional">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -4247,7 +4247,7 @@ async function loadTurno() {
               <input type="number" min="0" step="any" id="c-tpa" value="${fmtCaixaAttr(caixa.tpa)}" data-caixa-req="1" title="Obrigatório" oninput="this.classList.remove('stock-caixa-required-missing');calcCaixa()" onblur="caixaInputBlur(this)" ${canEdit?'':'disabled'}/>
               <div style="margin-top:6px">
                 <input type="file" id="c-tpa-foto" accept="image/jpeg,image/png,image/webp" multiple style="font-size:11px;max-width:100%" onchange="tpaFotoOnFile(this)" ${canEdit?'':'disabled'}/>
-                <div id="c-tpa-foto-status" style="font-size:11px;margin-top:3px;color:${caixa.tpa_foto_url ? '#86efac' : '#64748b'}">${caixa.tpa_foto_url ? '✓ Foto do fecho TPA anexada' : '📷 Foto do recibo de fecho do TPA — obrigatória para fechar o turno com valor no TPA. Podes anexar várias.'}</div>
+                <div id="c-tpa-foto-status" style="font-size:11px;margin-top:3px;color:${caixa.tpa_foto_url ? '#86efac' : '#64748b'}">${caixa.tpa_foto_url ? '✓ Foto do fecho TPA anexada' : '📷 Foto do recibo de fecho do TPA (opcional). Podes anexar várias.'}</div>
                 <div class="fotos-anexos" data-chave="tpa:${turno.id}" data-canedit="${canEdit ? '1' : '0'}"></div>
               </div>
             </div>
@@ -12217,15 +12217,7 @@ async function fecharTurno(ev, id) {
   // entra na fila DEPOIS dos pedidos (a sincronização respeita a ordem:
   // primeiro os pedidos, só depois o fecho).
   const filaOffTurno = pedidosOfflineLer().filter((it) => String(it.tid) === String(id));
-  // TPA com valor exige a foto do recibo de fecho do TPA (o servidor
-  // também valida ao fechar). Foto na fila offline conta como anexada.
-  const tpaValFechar = parseFloat(document.getElementById('c-tpa')?.value) || 0;
-  const tpaFotoNaFila = escritasOfflineLer().some((x) => x.chave === `tpafoto:${id}`);
-  if (tpaValFechar > 0 && !(S.turnoData?.caixa?.tpa_foto_url) && !tpaFotoNaFila) {
-    turnoMsgErr('Registaste valor no TPA — anexa a foto do recibo de fecho do TPA (por baixo do campo TPA) antes de fechar o turno.', true);
-    document.getElementById('c-tpa-foto')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    return;
-  }
+  // A foto do recibo de fecho do TPA é opcional (não bloqueia o fecho).
   // CHECKLIST: nenhum turno fecha com tarefas por fazer (o servidor
   // valida também). Abre logo o painel para concluir.
   const pendChk = await checklistPendentes(id, true).catch(() => []);
@@ -12671,7 +12663,7 @@ function ptSecCaixa() {
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px">
       ${campo('tpa', 'TPA (Kz)')}${campo('transf', 'Transferência (Kz)')}${campo('din', 'Dinheiro (Kz)')}
     </div>
-    <div style="margin-top:12px"><label style="${PT_LBL}">Foto do recibo de fecho do TPA ${temFoto ? '<span class="badge badge-green">já anexada</span>' : '(obrigatória para fechar, se houver TPA)'}</label>
+    <div style="margin-top:12px"><label style="${PT_LBL}">Foto do recibo de fecho do TPA ${temFoto ? '<span class="badge badge-green">já anexada</span>' : '(opcional)'}</label>
       <input type="file" accept="image/*" data-pt="cx-foto" style="color:#cbd5e1">
       ${PT.tpaFoto ? '<div style="font-size:12px;color:#86efac;margin-top:4px">✓ Foto pronta — vai ao gravar</div>' : ''}</div>`;
 }
@@ -12938,7 +12930,7 @@ async function ptGravar() {
     try { localStorage.removeItem(ptChave()); } catch (_) {}
     await ptCarregarTurno();
     PT.ok = true;
-    PT.msg = 'Tudo gravado. ✓\nPara fechar o turno, carrega em «Fechar» no topo (o sistema confirma o checklist e a foto do TPA).';
+    PT.msg = 'Tudo gravado. ✓\nPara fechar o turno, carrega em «Fechar» no topo (o sistema confirma o checklist).';
   } catch (e) {
     PT.ok = false;
     PT.msg = `Parou: ${e.message || e}\nO que já foi gravado está marcado como «gravado»; corrige e carrega outra vez em Gravar tudo (não duplica).`;

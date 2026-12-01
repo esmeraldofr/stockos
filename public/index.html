@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-12-01-barris-selados">
+<html lang="pt" data-stockos-ui="2026-12-01-remover-movimentos">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -13003,6 +13003,7 @@ function renderMovimentosUnificados(turnoId, stocks, canEdit, entradas, saidas, 
     (entradas || []).filter((e) => !ehTrocaBarrilNotas(e.notas)).forEach(e => {
       const compra = e.origem === 'compra' && e.tipo !== 'tirar';
       movs.push({
+        src: 'entradas', id: e.id,
         ts: e.criado_em, cat: 'stock', dir: e.tipo === 'tirar' ? 'out' : 'in',
         desc: (e.produto_nome || '') + (e.produto_id ? '' : ' ✏️'),
         tag: String(e.notas || '').startsWith('CONSUMO::') ? 'consumo' : (e.tipo === 'tirar' ? '' : (compra ? 'compra' : 'armazém')),
@@ -13015,13 +13016,13 @@ function renderMovimentosUnificados(turnoId, stocks, canEdit, entradas, saidas, 
     const isEntradaMarcada = (s) => String(s.notas || '').startsWith(ENTRADA_MARK);
     (saidas || []).forEach(s => {
       if (isEntradaMarcada(s)) {
-        movs.push({ ts: s.criado_em, cat: 'caixa', dir: 'in', desc: s.descricao || '', tag: '', qtd: null, valor: parseFloat(s.valor) || 0, notas: String(s.notas).slice(ENTRADA_MARK.length) });
+        movs.push({ src: 'saidas', id: s.id, ts: s.criado_em, cat: 'caixa', dir: 'in', desc: s.descricao || '', tag: '', qtd: null, valor: parseFloat(s.valor) || 0, notas: String(s.notas).slice(ENTRADA_MARK.length) });
       } else {
-        movs.push({ ts: s.criado_em, cat: 'caixa', dir: 'out', desc: s.descricao || '', tag: '', qtd: null, valor: parseFloat(s.valor) || 0, notas: s.notas || '' });
+        movs.push({ src: 'saidas', id: s.id, ts: s.criado_em, cat: 'caixa', dir: 'out', desc: s.descricao || '', tag: '', qtd: null, valor: parseFloat(s.valor) || 0, notas: s.notas || '' });
       }
     });
     (caixaEntradas || []).forEach(s => {
-      movs.push({ ts: s.criado_em, cat: 'caixa', dir: 'in', desc: s.descricao || '', tag: '', qtd: null, valor: parseFloat(s.valor) || 0, notas: s.notas || '' });
+      movs.push({ src: 'caixa-entradas', id: s.id, ts: s.criado_em, cat: 'caixa', dir: 'in', desc: s.descricao || '', tag: '', qtd: null, valor: parseFloat(s.valor) || 0, notas: s.notas || '' });
     });
     movs.sort((a, b) => new Date(b.ts || 0) - new Date(a.ts || 0));
 
@@ -13157,6 +13158,19 @@ function mvFormSync() {
   mostra('mc-valor', dinheiro && !!tipo);
 }
 
+/** 🗑 Remove um registo dos Movimentos do turno e actualiza Stock, Caixa e Fino. */
+async function removerMovimentoTurno(src, id) {
+  const t = S.turnoData;
+  if (!t) return;
+  const m = ((window.__mvDados && window.__mvDados.movs) || []).find((x) => x.src === src && String(x.id) === String(id));
+  const desc = m ? `${m.desc}${m.qtd != null ? ` · ${m.dir === 'out' ? '−' : '+'}${fmtNum(m.qtd)}` : ''}${m.valor ? ` · ${fmt(m.valor)}` : ''}` : 'este registo';
+  if (!confirm(`Remover o registo «${desc}»?\nNão pode ser desfeito.`)) return;
+  await api('DELETE', `/turnos/${encodeURIComponent(t.id)}/${src}/${encodeURIComponent(id)}`);
+  turnoMsgOk('Registo removido.');
+  setTimeout(() => turnoMsgIdle(), 1800);
+  // Recarrega o turno: Stock (entrada/deixado), Caixa (saída) e Fino ficam certos.
+  await loadTurno();
+}
 /** Aplica o filtro Tudo/Stock/Caixa e (re)constrói só a tabela unificada. */
 function setMvFiltro(filtro) {
   window._mvFiltro = filtro;
@@ -13173,6 +13187,8 @@ function setMvFiltro(filtro) {
     tb.innerHTML = '<div style="color:#475569;font-size:13px;padding:8px 0">Nenhum movimento neste turno.</div>';
     return;
   }
+  // Remover registos: admin/gestor, com o turno aberto.
+  const podeRemover = !!S.turnoCanEdit && ['admin', 'gestor'].includes(S.user && S.user.role);
   const linha = (m) => {
     const hora = m.ts ? new Date(m.ts).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' }) : '';
     const cor = m.dir === 'in' ? '#4ade80' : '#f87171';
@@ -13194,6 +13210,7 @@ function setMvFiltro(filtro) {
       <td style="text-align:right">${qtdHtml}</td>
       <td style="text-align:right">${valorHtml}</td>
       <td style="color:#94a3b8;font-size:12px">${escapeHtml(m.notas)}</td>
+      ${podeRemover ? `<td style="text-align:right">${m.id != null ? `<button type="button" class="btn btn-ghost btn-sm" title="Remover este registo" style="padding:2px 8px" onclick="runAction(event, () => removerMovimentoTurno('${m.src}', '${escapeHtml(String(m.id))}'))">🗑</button>` : ''}</td>` : ''}
     </tr>`;
   };
   // Rodapé só com totais de dinheiro — escondido no filtro Stock
@@ -13217,7 +13234,7 @@ function setMvFiltro(filtro) {
       <th style="text-align:left">Descrição</th>
       <th style="text-align:right">Qtd</th>
       <th style="text-align:right">Valor</th>
-      <th style="text-align:left">Nota</th>
+      <th style="text-align:left">Nota</th>${podeRemover ? '<th></th>' : ''}
     </tr></thead>
     <tbody>${lista.map(linha).join('')}${footer}</tbody>
   </table></div>`;

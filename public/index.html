@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-12-01-troca-campos">
+<html lang="pt" data-stockos-ui="2026-12-01-troca-numero">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -12306,7 +12306,7 @@ let PT = null;
 function ptChave() { return `${PT_DRAFT_KEY}:${lojaAtivaId()}:${PT.data}:${PT.nome}`; }
 function ptGuardarRascunho() {
   if (!PT || !PT.data || !PT.nome) return;
-  const r = { equipa: PT.equipa, pedidos: PT.pedidos, trocas: PT.trocas, finoDeixado: PT.finoDeixado, finoDesp: PT.finoDesp, finoCopos: PT.finoCopos, finoValor: PT.finoValor, stockMovs: PT.stockMovs, dinheiroMovs: PT.dinheiroMovs,
+  const r = { equipa: PT.equipa, pedidos: PT.pedidos, trocas: PT.trocas, trocasTotal: PT.trocasTotal, finoDeixado: PT.finoDeixado, finoDesp: PT.finoDesp, finoCopos: PT.finoCopos, finoValor: PT.finoValor, stockMovs: PT.stockMovs, dinheiroMovs: PT.dinheiroMovs,
     caixa: PT.caixa, notas: PT.notas, notasAdmin: PT.notasAdmin, done: PT.done, mexeu: PT.mexeu };
   try { localStorage.setItem(ptChave(), JSON.stringify(r)); } catch (_) {}
 }
@@ -12355,7 +12355,7 @@ async function abrirPreencherTurno(opts) {
 /** Turno da data/nome escolhidos (se já existe) + rascunho guardado. */
 async function ptCarregarTurno() {
   PT.turno = null; PT.existentes = null; PT.turnoFull = null; PT.finoDeixado = ''; PT.finoDesp = ''; PT.finoCopos = ''; PT.finoValor = '';
-  PT.equipa = []; PT.pedidos = []; PT.trocas = []; PT.stockMovs = []; PT.dinheiroMovs = [];
+  PT.equipa = []; PT.pedidos = []; PT.trocas = []; PT.trocasTotal = ''; PT.stockMovs = []; PT.dinheiroMovs = [];
   PT.caixa = { tpa: '', transf: '', din: '' }; PT.notas = ''; PT.notasAdmin = ''; PT.done = {}; PT.mexeu = {}; PT.tpaFoto = null; PT.ok = false; PT.msg = '';
   if (!PT.data || !PT.nome) return;
   const lista = await api('GET', `/dia?data=${encodeURIComponent(PT.data)}&resumo=1`).catch(() => []);
@@ -12388,6 +12388,7 @@ async function ptCarregarTurno() {
   const r = ptLerRascunho();
   if (r) {
     ['pedidos', 'trocas', 'stockMovs', 'dinheiroMovs'].forEach((k) => { if (Array.isArray(r[k])) PT[k] = r[k]; });
+    if (r.trocasTotal != null) PT.trocasTotal = r.trocasTotal;
     PT.done = r.done || {};
     PT.mexeu = r.mexeu || {};
     // Só sobrepõe o que foi mexido no rascunho (o resto vem do servidor).
@@ -12535,6 +12536,13 @@ function ptSecPedidos() {
     <div id="pt-resumo-pedidos" style="margin-top:14px;border-top:1px solid #334155;padding-top:10px">
       <div style="font-weight:700;color:#cbd5e1;margin-bottom:6px">📊 Resumo dos pedidos</div>${ptResumoPedidosHtml()}</div>`;
 }
+/** Trocas de barril já gravadas neste turno. */
+function ptTrocasJa() {
+  const fb = ptFinoBarril();
+  if (!fb) return 0;
+  return ((PT.existentes && PT.existentes.entradas) || []).filter((r) => String(r.produto_id) === String(fb.id)
+    && r.tipo !== 'tirar' && /^(Barril novo|Barril USADO a entrar|TROCA::)/.test(String(r.notas || ''))).length;
+}
 /** Produto Fino Barril e barril selado (para a troca). */
 function ptFinoBarril() { return PT.produtos.find((p) => isFinoBarrilNome(p.nome)) || null; }
 function ptBarrilSelado() {
@@ -12566,8 +12574,7 @@ function ptSecFino() {
   // nº de trocas (gravadas + rascunho), desperdício e copos do balcão.
   const row = ((PT.turnoFull && PT.turnoFull.stock) || []).find((x) => isFinoBarrilNome(x.produto_nome));
   const enc = row && row.encontrado != null && row.encontrado !== '' ? parseFloat(row.encontrado) : NaN;
-  const trocasJa = ((PT.existentes && PT.existentes.entradas) || []).filter((r) => String(r.produto_id) === String(fb.id)
-    && r.tipo !== 'tirar' && /^(Barril novo|Barril USADO a entrar|TROCA::)/.test(String(r.notas || ''))).length;
+  const trocasJa = ptTrocasJa();
   const nTrocas = trocasJa + PT.trocas.filter((t) => !PT.done[t.ref]).length;
   const conta = finoVendaPesos(enc, ptNum(PT.finoDeixado), nTrocas, ptNum(PT.finoDesp) || 0);
   const porProd = {};
@@ -12585,21 +12592,9 @@ function ptSecFino() {
   const dif = conta.ok ? r3(conta.kgCopos - kgBalcao) : NaN;
   const corDif = Math.abs(dif) < 0.1 ? '#86efac' : dif > 0 ? '#f87171' : '#fb923c';
   return `<div style="font-size:12px;color:#94a3b8;margin-bottom:8px">Vasilhame ${fmtNum(c.tara)} kg · barril selado ${fmtNum(c.cheio)} kg · barril do meio ${FINO_KG_BARRIL_MEIO} kg · copo ${fmtNum(c.kg_copo)} kg (admin). Os pedidos de Fino (copos) entram em «Pedidos».</div>
-    <div style="font-weight:700;color:#cbd5e1;margin:4px 0 6px">🛢️ Trocas de barril${trocasJa ? ` <span style="font-weight:400;color:#94a3b8">(${trocasJa} já registada${trocasJa === 1 ? '' : 's'})</span>` : ''}</div>
-    ${PT.trocas.map((t, i) => `
-      <div style="border:1px solid #334155;border-radius:10px;padding:10px;margin-bottom:8px;${PT.done[t.ref] ? 'opacity:.6;pointer-events:none' : ''}">
-        <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px"><strong style="color:#f1f5f9;font-size:13px">Troca ${i + 1}</strong>${ptFeito(t.ref)}
-          ${PT.done[t.ref] ? '' : `<button type="button" class="btn btn-ghost btn-sm" style="margin-left:auto" data-pt-acao="troca-rem" data-i="${i}">🗑</button>`}</div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
-          <div><label style="${PT_LBL}">Barril que SAI</label>${sel('tr-saiu', i, t.saiu, [['acabou', 'Acabou (vazio)'], ['sem', 'Saiu SEM acabar']])}</div>
-          <div><label style="${PT_LBL}">Barril que ENTRA</label>${sel('tr-entra', i, t.entra, [['novo', 'Novo (cheio)'], ['usado', 'Usado (já aberto)']])}</div>
-        </div>
-        ${t.saiu === 'sem' ? `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px">
-          <div><label style="${PT_LBL}">Motivo</label><input type="text" data-pt="tr-motivo" data-i="${i}" value="${escapeHtml(t.motivo || '')}" placeholder="ex.: avaria" style="${PT_IN}"></div>
-          <div><label style="${PT_LBL}">Peso do que sai (kg)</label><input type="number" inputmode="decimal" step="any" data-pt="tr-pesoSai" data-i="${i}" value="${escapeHtml(String(t.pesoSai ?? ''))}" placeholder="ex.: 30,5" style="${PT_IN}"></div></div>` : ''}
-        ${t.entra === 'usado' ? `<div style="margin-top:6px"><label style="${PT_LBL}">Peso do que entra (kg)</label><input type="number" inputmode="decimal" step="any" data-pt="tr-pesoEntra" data-i="${i}" value="${escapeHtml(String(t.pesoEntra ?? ''))}" placeholder="ex.: 45" style="${PT_IN}"></div>` : ''}
-      </div>`).join('')}
-    <button type="button" class="btn btn-primary" data-pt-acao="troca-add" style="width:100%">+ Troca de barril</button>
+    <div style="font-weight:700;color:#cbd5e1;margin:4px 0 6px">🛢️ Troca de barril${trocasJa ? ` <span style="font-weight:400;color:#94a3b8">(${trocasJa} já registada${trocasJa === 1 ? '' : 's'})</span>` : ''}</div>
+    <div style="margin-bottom:4px"><label style="${PT_LBL}">Quantas vezes o barril foi trocado neste turno (o que sai está vazio, o que entra é novo)</label>
+      <input type="number" min="${trocasJa}" step="1" inputmode="numeric" data-pt="fino-trocas" value="${escapeHtml(String(PT.trocasTotal !== '' && PT.trocasTotal != null ? PT.trocasTotal : trocasJa))}" style="${PT_IN}"></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px">
       <div><label style="${PT_LBL}">⚖️ Peso do barril deixado (kg)</label><input type="number" inputmode="decimal" min="0" step="any" data-pt="fino-deix" value="${escapeHtml(String(PT.finoDeixado ?? ''))}" placeholder="pesa no fim do turno" style="${PT_IN}"></div>
       <div><label style="${PT_LBL}">🗑️ Fino desperdiçado (kg)</label><input type="number" inputmode="decimal" min="0" step="any" data-pt="fino-desp" value="${escapeHtml(String(PT.finoDesp ?? ''))}" placeholder="0" style="${PT_IN}"></div>
@@ -12713,7 +12708,17 @@ async function ptOnInput(e) {
   else if (k === 'ped-qtd') PT.pedidos[i].linhas[j].qtd = v;
   else if (k === 'ped-pag') PT.pedidos[i].pag = v;
   else if (k === 'ped-prom') PT.pedidos[i].promotor_id = v;
-  else if (k.startsWith('tr-')) PT.trocas[i][k.slice(3)] = v;
+  else if (k === 'fino-trocas') {
+    // Nº total de trocas → as que faltam gravar (barril vazio sai, novo entra).
+    PT.trocasTotal = v;
+    const falta = Math.max(0, Math.round(ptNum(v) || 0) - ptTrocasJa());
+    const feitas = PT.trocas.filter((t) => PT.done[t.ref]);
+    const pend = PT.trocas.filter((t) => !PT.done[t.ref]).slice(0, falta);
+    while (pend.length < falta) pend.push({ ref: novoClientRef(), saiu: 'acabou', entra: 'novo' });
+    PT.trocas = feitas.concat(pend);
+    const rel = document.getElementById('pt-fino-rel');
+    if (rel) { const tmp = document.createElement('div'); tmp.innerHTML = ptSecFino(); const novo = tmp.querySelector('#pt-fino-rel'); if (novo) rel.innerHTML = novo.innerHTML; }
+  }
   else if (k === 'fino-deix') { PT.finoDeixado = v; PT.mexeu.finoDeix = true; }
   else if (k === 'fino-desp') { PT.finoDesp = v; PT.mexeu.finoDesp = true; }
   else if (k === 'fino-copos') { PT.finoCopos = v; PT.mexeu.finoMan = true; }
@@ -12764,8 +12769,6 @@ function ptOnAcao(b, ev) {
   else if (a === 'ped-rem') { if (!confirm('Apagar este pedido do rascunho?')) return; PT.pedidos.splice(i, 1); }
   else if (a === 'ped-lin-add') PT.pedidos[i].linhas.push({ produto_id: '', qtd: '' });
   else if (a === 'ped-lin-rem') PT.pedidos[i].linhas.splice(j, 1);
-  else if (a === 'troca-add') PT.trocas.push({ ref: ref(), saiu: 'acabou', entra: 'novo', motivo: '', pesoSai: '', pesoEntra: '' });
-  else if (a === 'troca-rem') PT.trocas.splice(i, 1);
   else if (a === 'mov-add') PT.stockMovs.push({ ref: ref(), produto_id: '', tipo: 'armazem', qtd: '', preco: '', notas: '' });
   else if (a === 'mov-rem') PT.stockMovs.splice(i, 1);
   else if (a === 'din-add') PT.dinheiroMovs.push({ ref: ref(), tipo: 'saida', desc: '', valor: '' });
@@ -12794,6 +12797,8 @@ function ptValidar() {
     if ((p.linhas || []).some((l) => (l.produto_id && !((ptNum(l.qtd) || 0) > 0)) || (!l.produto_id && (ptNum(l.qtd) || 0) > 0))) erros.push(`Pedido ${i + 1}: há uma linha com produto sem quantidade (ou o contrário).`);
   });
   const cf = finoCfg();
+  if (PT.trocasTotal !== '' && PT.trocasTotal != null && (ptNum(PT.trocasTotal) == null || ptNum(PT.trocasTotal) < ptTrocasJa()))
+    erros.push(`Fino Barril: já há ${ptTrocasJa()} troca(s) registada(s) — o número de trocas não pode ser menor.`);
   PT.trocas.forEach((t, i) => {
     if (PT.done[t.ref]) return;
     if (!ptFinoBarril()) erros.push('Troca de barril: não há produto «Fino Barril».');
@@ -13442,31 +13447,26 @@ async function registarTrocaBarrilCampos() {
   if (!t || !S.turnoCanEdit) throw new Error('O turno não está aberto.');
   const fbRow = (t.stock || []).find((x) => isFinoBarrilNome(x.produto_nome));
   if (!fbRow) throw new Error('Este turno não tem Fino Barril na folha de stock.');
-  const v = (id) => String((document.getElementById(id) || {}).value || '').trim();
-  const tr = { saiu: v('tc-saiu') || 'acabou', entra: v('tc-entra') || 'novo', motivo: v('tc-motivo'), pesoSai: v('tc-pesoSai'), pesoEntra: v('tc-pesoEntra') };
-  const cf = finoCfg();
-  const num = (x) => { const n = parseFloat(String(x).replace(',', '.')); return Number.isFinite(n) ? n : null; };
-  if (tr.saiu === 'sem') {
-    if (!tr.motivo) { alert('Indica o motivo de o barril sair sem acabar.'); return; }
-    const ps = num(tr.pesoSai);
-    if (ps == null || ps < cf.tara || ps > cf.cheio + 5) { alert(`Peso do barril que sai: entre ${fmtNum(cf.tara)} e ${fmtNum(cf.cheio)} kg.`); return; }
-  }
-  if (tr.entra === 'usado') {
-    const pe = num(tr.pesoEntra);
-    if (pe == null || pe <= cf.tara || pe > cf.cheio + 5) { alert(`Peso do barril que entra: entre ${fmtNum(cf.tara)} e ${fmtNum(cf.cheio)} kg.`); return; }
-  }
+  const r = relatorioFinoBarril(t);
+  const ja = r ? r.trocas : 0;
+  const total = Math.round(parseFloat(String((document.getElementById('tc-total') || {}).value || '').replace(',', '.')));
+  if (!Number.isFinite(total) || total < 0) { alert('Indica o número de trocas.'); return; }
+  if (total < ja) { alert(`Já há ${ja} troca(s) registada(s) neste turno — o número não pode ser menor.`); return; }
+  const novas = total - ja;
+  if (!novas) { turnoMsgOk('Sem trocas novas.'); setTimeout(() => turnoMsgIdle(), 1500); return; }
   const seladoNome = (n) => /barril/i.test(String(n || '')) && /(selad|cheio)/i.test(String(n || '')) && !isFinoBarrilNome(n);
   const seladoRow = (t.stock || []).find((x) => seladoNome(x.produto_nome));
   const seladoCat = seladoRow ? null : (posCacheRead('stockos.cache.produtosPos') || []).find((x) => x && x.ativo !== false && seladoNome(x.nome));
   const selado = seladoRow ? { id: seladoRow.produto_id } : (seladoCat ? { id: seladoCat.id } : null);
-  const { regs } = ptRegistosTroca(tr, { id: fbRow.produto_id }, selado);
-  if (!confirm(`Registar a troca de barril?\nSai: ${tr.saiu === 'sem' ? `SEM acabar (${tr.motivo}, ${tr.pesoSai} kg)` : 'acabou (vazio)'}\nEntra: ${tr.entra === 'usado' ? `usado (${tr.pesoEntra} kg)` : 'novo (cheio)'}${tr.entra !== 'usado' && selado ? '\nConsumido: 1 barril selado' : ''}`)) return;
-  for (const rg of regs) {
-    await apiEscrita('POST', `/turnos/${t.id}/entradas`, rg.body, { tid: t.id, desc: 'Troca de barril de Fino', extra: { produto_nome: 'Fino' } });
+  if (!confirm(`Registar ${novas} troca(s) de barril?\nCada troca: o barril que sai está vazio e o que entra é novo (+${fmtNum(Math.round((finoCfg().cheio - finoCfg().tara) * 1000) / 1000)} kg${selado ? ', −1 barril selado' : ''}).`)) return;
+  const { regs } = ptRegistosTroca({ saiu: 'acabou', entra: 'novo' }, { id: fbRow.produto_id }, selado);
+  for (let n = 0; n < novas; n++) {
+    for (const rg of regs) {
+      await apiEscrita('POST', `/turnos/${t.id}/entradas`, rg.body, { tid: t.id, desc: 'Troca de barril de Fino', extra: { produto_nome: 'Fino' } });
+    }
   }
-  turnoMsgOk('Troca de barril registada.');
+  turnoMsgOk(`${novas} troca(s) de barril registada(s).`);
   setTimeout(() => turnoMsgIdle(), 2000);
-  // Entrada do Fino Barril (e do selado) na folha + relatório.
   try {
     const rows = await api('GET', `/turnos/${t.id}/entradas`).catch(() => {
       try { return aplicarEscritasOffline(comLojaNoPath(`/turnos/${t.id}/entradas`), []); } catch (_) { return []; }
@@ -13546,20 +13546,13 @@ function renderRelatorioFino() {
       ${campo('🍺 Copos de fino vendidos (contagem manual)', man.copos, "guardarFinoManual('copos', this.value)", 'copos')}
       ${campo('💰 Valor do fino vendido (Kz, manual)', man.valor, "guardarFinoManual('valor', this.value)", 'Kz')}
     </div>`;
-  // 🛢️ Troca de barril como campos (os mesmos registos do antigo diálogo).
-  const selT = (id, ops, onch) => `<select id="${id}" ${onch ? `onchange="${onch}"` : ''} style="${IN}">${ops.map(([a, b2]) => `<option value="${a}">${b2}</option>`).join('')}</select>`;
+  // 🛢️ Troca de barril: só o nº de trocas (o que sai está vazio, o que entra é novo).
   const trocaHtml = S.turnoCanEdit ? `<div style="border:1px solid #334155;border-radius:10px;padding:10px;margin-bottom:12px">
-      <div style="font-weight:700;color:#cbd5e1;margin-bottom:6px">🛢️ Troca de barril${r.trocas ? ` <span style="font-weight:400;color:#94a3b8">(${r.trocas} registada${r.trocas === 1 ? '' : 's'} neste turno)</span>` : ''}</div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
-        <div><label style="${LB}">Barril que SAI</label>${selT('tc-saiu', [['acabou', 'Acabou (vazio)'], ['sem', 'Saiu SEM acabar']], "document.getElementById('tc-sem').style.display=this.value==='sem'?'grid':'none'")}</div>
-        <div><label style="${LB}">Barril que ENTRA</label>${selT('tc-entra', [['novo', 'Novo (cheio)'], ['usado', 'Usado (já aberto)']], "document.getElementById('tc-usado').style.display=this.value==='usado'?'block':'none'")}</div>
+      <label style="${LB}">🛢️ Quantas vezes o barril foi trocado neste turno <span style="color:#64748b">(sai vazio, entra novo)</span></label>
+      <div style="display:flex;gap:8px">
+        <input type="number" id="tc-total" min="${r.trocas}" step="1" inputmode="numeric" value="${r.trocas}" style="${IN};flex:1">
+        <button type="button" class="btn btn-success" onclick="runAction(event, registarTrocaBarrilCampos)">Guardar</button>
       </div>
-      <div id="tc-sem" style="display:none;grid-template-columns:1fr 1fr;gap:6px;margin-top:6px">
-        <div><label style="${LB}">Motivo</label><input type="text" id="tc-motivo" placeholder="ex.: avaria" style="${IN}"></div>
-        <div><label style="${LB}">Peso do que sai (kg)</label><input type="number" step="any" inputmode="decimal" id="tc-pesoSai" placeholder="ex.: 30,5" style="${IN}"></div>
-      </div>
-      <div id="tc-usado" style="display:none;margin-top:6px"><label style="${LB}">Peso do que entra (kg)</label><input type="number" step="any" inputmode="decimal" id="tc-pesoEntra" placeholder="ex.: 45" style="${IN}"></div>
-      <button type="button" class="btn btn-success" style="width:100%;margin-top:8px" onclick="runAction(event, registarTrocaBarrilCampos)">🛢️ Registar troca de barril</button>
     </div>` : '';
   const dif = r.ok ? r.difKg : NaN;
   const cor = Math.abs(dif) < 0.1 ? '#86efac' : dif > 0 ? '#f87171' : '#fb923c';

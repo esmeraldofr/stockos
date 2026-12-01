@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-12-01-precos-turno">
+<html lang="pt" data-stockos-ui="2026-12-01-ficha-sem-data">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -11450,7 +11450,7 @@ function fichaManualHtml(d) {
   const kv = (linhas) => `<table class="a4-kv" style="width:100%">${linhas.map(([a, b]) => `<tr class="fx-l"><td style="width:62%">${a}</td><td>${b || ''}</td></tr>`).join('')}</table>`;
   return `<div class="a4doc fx">
     <h1>${e(d.loja)} — Ficha do turno</h1>
-    <div class="fx-cab"><div>Data: <b>${d.data ? xlDataPt(d.data) : ''}</b></div><div>Turno: <b>${e(d.turno)}</b></div><div>Responsável:</div></div>
+    <div class="fx-cab"><div>Data:</div><div>Turno:</div><div>Responsável:</div></div>
 
     <h2>1. Quem trabalhou</h2>
     <div class="fx-pess fx-livre">${'<div>Nome:</div>'.repeat(6)}</div>
@@ -11492,7 +11492,7 @@ function fichaManualXlsx(d) {
   d.folhaCompleta.forEach((p) => { const g = cats[p.categoria] ? p.categoria : 'outro'; (grupos[g] = grupos[g] || []).push(p); });
   const linhas = [
     [xlTitulo(`${d.loja} — Ficha do turno`)],
-    ['Data', d.data ? xlDataPt(d.data) : '', 'Turno', d.turno, 'Responsável', ''], [],
+    ['Data', '', 'Turno', '', 'Responsável', ''], [],
     sub('1. Quem trabalhou'), [H('Nome'), H('Função / notas')], ...Array.from({ length: 6 }, () => ['', '']), [],
     sub('2. Stock (Venda = Encontrado + Entrada − Saída − Deixado)'), [H('Produto'), H('Encontrado'), H('Entrada'), H('Saída'), H('Deixado'), H('Venda')],
     ...['menu', 'ingredientes', 'bebida', 'outro'].filter((g) => grupos[g]).flatMap((g) => [[{ v: cats[g] || 'Outros', b: true, fundo: 'D9D9D9' }], ...grupos[g].map((p) => [p.nome, p.enc != null ? p.enc : '', '', '', '', ''])]),
@@ -11526,14 +11526,14 @@ async function abrirFichaManual() {
     ${fichaManualHtml(d)}`;
   document.body.appendChild(ov);
   ov.querySelector('[data-acao="fechar"]').onclick = () => ov.remove();
-  ov.querySelector('[data-acao="excel"]').onclick = () => descarregarBlob(fichaManualXlsx(d), nomeFicheiroXlsx(['Ficha', d.loja, d.data, d.turno]));
+  ov.querySelector('[data-acao="excel"]').onclick = () => descarregarBlob(fichaManualXlsx(d), nomeFicheiroXlsx(['Ficha', d.loja]));
   ov.querySelector('[data-acao="imprimir"]').onclick = () => {
     const fr = document.createElement('iframe');
     fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
     document.body.appendChild(fr);
     const doc = fr.contentDocument;
     doc.open();
-    doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>Ficha do turno ${escapeHtml(d.data ? xlDataPt(d.data) : '')}</title><style>
+    doc.write(`<!doctype html><html><head><meta charset="utf-8"><title>Ficha do turno</title><style>
       @page { size: A4; margin: 10mm; } html, body { margin: 0; background: #fff; } ${TALAO_A4_CSS}${FICHA_CSS}
     </style></head><body>${fichaManualHtml(d)}</body></html>`);
     doc.close();

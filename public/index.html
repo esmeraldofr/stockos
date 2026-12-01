@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-12-01-sem-comissoes">
+<html lang="pt" data-stockos-ui="2026-12-01-abas-ocultas">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -4061,9 +4061,14 @@ async function loadTurno() {
     // pode mostrar, com o botão «⋯ Mais» (preferência guardada no aparelho).
     const isAdminAbas = !!(S.user && S.user.role === 'admin');
     const abasOcultasOn = isAdminAbas && abasOcultasVisiveis();
-    const abasOcultas = turnoFechado ? ['caixas','diferencas','vendas','registos'] : ['caixas','diferencas'];
-    const allowedTabs = ['pedidos','stock','validacao','caixa','movimentos','escala','junto'].concat(turnoFechado ? [] : ['preencher']).concat(abasOcultasOn ? abasOcultas : []);
-    const activeTab = allowedTabs.includes(S.turnoTab) ? S.turnoTab : 'stock';
+    // Visíveis: Pedidos ao balcão e «Caixa · Entradas · Escala». As restantes
+    // (Stock, Validação, Caixa, Entradas e Saídas, Escala, Preencher…) ficam
+    // ocultas — os painéis continuam no DOM; o admin vê-as em «⋯ Mais».
+    const abasOcultas = ['stock', 'validacao', 'caixa', 'movimentos', 'escala'].concat(turnoFechado ? [] : ['preencher'])
+      .concat(turnoFechado ? ['caixas','diferencas','vendas','registos'] : ['caixas','diferencas']);
+    const allowedTabs = ['pedidos','junto'].concat(abasOcultasOn ? abasOcultas : []);
+    const activeTab = allowedTabs.includes(S.turnoTab) ? S.turnoTab : 'junto';
+    S.turnoTab = activeTab;
     const tabCls = (k) => 'turno-tab' + (activeTab === k ? ' active' : '');
     // «junto»: Caixa, Entradas e Saídas e Escala visíveis na mesma aba.
     const JUNTO = ['caixa', 'movimentos', 'escala'];
@@ -4073,13 +4078,7 @@ async function loadTurno() {
       <div id="turno-checklist-bar"></div>
       <div class="turno-tabs">
           <button type="button" class="${tabCls('pedidos')}" data-turno-tab="pedidos" onclick="runAction(event, async (ev) => { await switchTurnoTab('pedidos', ev.currentTarget); })">🧾 Pedidos ao balcão</button>
-          <button type="button" class="${tabCls('stock')}" data-turno-tab="stock" onclick="runAction(event, async (ev) => { await switchTurnoTab('stock', ev.currentTarget); })">📊 Stock</button>
-          <button type="button" class="${tabCls('validacao')}" data-turno-tab="validacao" onclick="runAction(event, async (ev) => { await switchTurnoTab('validacao', ev.currentTarget); })">🧪 Validação</button>
-          <button type="button" class="${tabCls('caixa')}" data-turno-tab="caixa" onclick="runAction(event, async (ev) => { await switchTurnoTab('caixa', ev.currentTarget); })">💰 Caixa</button>
-          <button type="button" class="${tabCls('movimentos')}" data-turno-tab="movimentos" onclick="runAction(event, async (ev) => { await switchTurnoTab('movimentos', ev.currentTarget); })">🔄 Entradas e Saídas</button>
-          <button type="button" class="${tabCls('escala')}" data-turno-tab="escala" onclick="runAction(event, async (ev) => { await switchTurnoTab('escala', ev.currentTarget); })">👥 Escala</button>
           <button type="button" class="${tabCls('junto')}" data-turno-tab="junto" title="Caixa, Entradas e Saídas e Escala na mesma aba" onclick="runAction(event, async (ev) => { await switchTurnoTab('junto', ev.currentTarget); })">🗂️ Caixa · Entradas · Escala</button>
-          ${turnoFechado ? '' : `<button type="button" class="${tabCls('preencher')}" data-turno-tab="preencher" onclick="runAction(event, async (ev) => { await switchTurnoTab('preencher', ev.currentTarget); })">📝 Preencher turno</button>`}
           ${abasOcultasOn ? abasOcultasBotoesHtml(abasOcultas, tabCls) : ''}
           ${isAdminAbas ? `<button type="button" class="turno-tab" style="margin-left:auto;color:#a78bfa" title="Mostrar/esconder as abas ocultas (só admin)" onclick="alternarAbasOcultas()">${abasOcultasOn ? '✕ Menos' : '⋯ Mais'}</button>` : ''}
       </div>
@@ -10161,7 +10160,7 @@ function encontradosBannerHtml(turno, fechado, canEdit, isAdmin) {
 
 /** Abas ocultas do turno (só admin, com «⋯ Mais»). */
 const ABAS_OCULTAS_KEY = 'stockos.abasOcultasVisiveis';
-const ABAS_OCULTAS_ROTULO = { caixas: '🏬 Armazém', diferencas: '⚠️ Diferenças', escala: '👥 Escala', vendas: '🍽️ Vendas', registos: '📦 Registos' };
+const ABAS_OCULTAS_ROTULO = { stock: '📊 Stock', validacao: '🧪 Validação', caixa: '💰 Caixa', movimentos: '🔄 Entradas e Saídas', escala: '👥 Escala', preencher: '📝 Preencher turno', caixas: '🏬 Armazém', diferencas: '⚠️ Diferenças', vendas: '🍽️ Vendas', registos: '📦 Registos' };
 function abasOcultasVisiveis() {
   try { return localStorage.getItem(ABAS_OCULTAS_KEY) === '1'; } catch (_) { return false; }
 }
@@ -10171,7 +10170,7 @@ function abasOcultasBotoesHtml(abas, tabCls) {
 async function alternarAbasOcultas() {
   const on = !abasOcultasVisiveis();
   try { localStorage.setItem(ABAS_OCULTAS_KEY, on ? '1' : '0'); } catch (_) {}
-  if (!on && ['caixas', 'diferencas', 'vendas', 'registos'].includes(S.turnoTab)) S.turnoTab = 'stock';
+  if (!on && !['pedidos', 'junto'].includes(S.turnoTab)) S.turnoTab = 'junto';
   await loadTurno();
 }
 

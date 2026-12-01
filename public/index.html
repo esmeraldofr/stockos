@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-12-01-preencher-aba">
+<html lang="pt" data-stockos-ui="2026-12-01-aba-junto">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -544,6 +544,11 @@ tr:hover .td-name .stock-prod-nome{color:#f1f5f9}
   .turno-tab{padding:7px 10px;font-size:12px}
 }
 .turno-tab-panel{display:none}.turno-tab-panel.active{display:block}
+/* Aba «Caixa · Entradas · Escala»: os três painéis seguidos, uma só barra de botões. */
+.turno-junto #tab-movimentos,.turno-junto #tab-escala{margin-top:18px;padding-top:14px;border-top:2px dashed #334155}
+.turno-junto #tab-movimentos > .turno-full-entrar-wrap,.turno-junto #tab-escala > .turno-full-entrar-wrap{display:none}
+.turno-junto .turno-full-entrar-wrap button:last-child{display:none}
+.turno-junto{display:flex;flex-direction:column}.turno-junto > #tab-caixa{order:1}.turno-junto > #tab-movimentos{order:2}.turno-junto > #tab-escala{order:3}
 body.turno-full .turno-tab-panel.active{position:fixed;left:0;right:0;bottom:0;top:var(--turno-full-top,0px);z-index:1300;background:#0f172a;overflow:auto;-webkit-overflow-scrolling:touch;padding:52px 12px calc(16px + env(safe-area-inset-bottom,0px));margin:0}
 body.turno-full{overflow:hidden}
 .turno-full-entrar-wrap{display:flex;justify-content:flex-end;margin:0 0 8px}
@@ -4057,10 +4062,12 @@ async function loadTurno() {
     const isAdminAbas = !!(S.user && S.user.role === 'admin');
     const abasOcultasOn = isAdminAbas && abasOcultasVisiveis();
     const abasOcultas = turnoFechado ? ['caixas','diferencas','vendas','registos'] : ['caixas','diferencas'];
-    const allowedTabs = ['pedidos','stock','validacao','caixa','movimentos','escala'].concat(turnoFechado ? [] : ['preencher']).concat(abasOcultasOn ? abasOcultas : []);
+    const allowedTabs = ['pedidos','stock','validacao','caixa','movimentos','escala','junto'].concat(turnoFechado ? [] : ['preencher']).concat(abasOcultasOn ? abasOcultas : []);
     const activeTab = allowedTabs.includes(S.turnoTab) ? S.turnoTab : 'stock';
     const tabCls = (k) => 'turno-tab' + (activeTab === k ? ' active' : '');
-    const panelCls = (k) => 'turno-tab-panel' + (activeTab === k ? ' active' : '');
+    // «junto»: Caixa, Entradas e Saídas e Escala visíveis na mesma aba.
+    const JUNTO = ['caixa', 'movimentos', 'escala'];
+    const panelCls = (k) => 'turno-tab-panel' + (activeTab === k || (activeTab === 'junto' && JUNTO.includes(k)) ? ' active' : '');
     show('turno-content', `
       <div id="turno-avisos"></div>
       <div id="turno-checklist-bar"></div>
@@ -4071,6 +4078,7 @@ async function loadTurno() {
           <button type="button" class="${tabCls('caixa')}" data-turno-tab="caixa" onclick="runAction(event, async (ev) => { await switchTurnoTab('caixa', ev.currentTarget); })">💰 Caixa</button>
           <button type="button" class="${tabCls('movimentos')}" data-turno-tab="movimentos" onclick="runAction(event, async (ev) => { await switchTurnoTab('movimentos', ev.currentTarget); })">🔄 Entradas e Saídas</button>
           <button type="button" class="${tabCls('escala')}" data-turno-tab="escala" onclick="runAction(event, async (ev) => { await switchTurnoTab('escala', ev.currentTarget); })">👥 Escala</button>
+          <button type="button" class="${tabCls('junto')}" data-turno-tab="junto" title="Caixa, Entradas e Saídas e Escala na mesma aba" onclick="runAction(event, async (ev) => { await switchTurnoTab('junto', ev.currentTarget); })">🗂️ Caixa · Entradas · Escala</button>
           ${turnoFechado ? '' : `<button type="button" class="${tabCls('preencher')}" data-turno-tab="preencher" onclick="runAction(event, async (ev) => { await switchTurnoTab('preencher', ev.currentTarget); })">📝 Preencher turno</button>`}
           ${abasOcultasOn ? abasOcultasBotoesHtml(abasOcultas, tabCls) : ''}
           ${isAdminAbas ? `<button type="button" class="turno-tab" style="margin-left:auto;color:#a78bfa" title="Mostrar/esconder as abas ocultas (só admin)" onclick="alternarAbasOcultas()">${abasOcultasOn ? '✕ Menos' : '⋯ Mais'}</button>` : ''}
@@ -4308,9 +4316,13 @@ async function loadTurno() {
     await loadTurnoResumoTab(turno.id);
     renderIrregularidadesTurno();
     loadTurnoAreasEscalados();
+    document.getElementById('turno-content')?.classList.toggle('turno-junto', activeTab === 'junto');
     if (activeTab === 'vendas' || activeTab === 'pedidos' || activeTab === 'caixa') {
       try { await loadVendasMenu(turno.id, !!S.turnoCanEdit); } catch (_) {}
     } else if (activeTab === 'escala') {
+      try { await loadEscalaTurno(); } catch (_) {}
+    } else if (activeTab === 'junto') {
+      try { await loadVendasMenu(turno.id, !!S.turnoCanEdit); } catch (_) {}
       try { await loadEscalaTurno(); } catch (_) {}
     } else if (activeTab === 'preencher') {
       try { await abrirPreencherTurno({ data: S.date, nome: turno.nome }); } catch (_) {}
@@ -11816,11 +11828,14 @@ async function switchTurnoTab(name, btn) {
   try { persistUiState(); } catch (_) {}
   document.querySelectorAll('.turno-tab-panel').forEach(p => p.classList.remove('active'));
   document.querySelectorAll('.turno-tab').forEach(b => b.classList.remove('active'));
-  document.getElementById('tab-' + name)?.classList.add('active');
+  const junto = name === 'junto';
+  document.getElementById('turno-content')?.classList.toggle('turno-junto', junto);
+  if (junto) ['caixa', 'movimentos', 'escala'].forEach((k) => document.getElementById('tab-' + k)?.classList.add('active'));
+  else document.getElementById('tab-' + name)?.classList.add('active');
   garantirBotoesEcraInteiro();
   if (btn) btn.classList.add('active');
   else document.querySelector(`.turno-tab[data-turno-tab="${name}"]`)?.classList.add('active');
-  if (name === 'escala') {
+  if (name === 'escala' || junto) {
     await loadEscalaTurno();
   }
   if (name === 'preencher') {
@@ -11829,7 +11844,7 @@ async function switchTurnoTab(name, btn) {
   if (name === 'stock' || name === 'validacao') {
     await sincronizarDeixadosAuto();
   }
-  if (name === 'stock' || name === 'caixa' || name === 'movimentos') {
+  if (name === 'stock' || name === 'caixa' || name === 'movimentos' || junto) {
     // Entradas de stock e Caixa — movimentos vivem agora na aba Movimentos,
     // mas o loader partilhado continua a correr também ao entrar em Stock/
     // Caixa (mantém dados frescos; os mounts existem sempre no DOM).
@@ -11837,7 +11852,7 @@ async function switchTurnoTab(name, btn) {
     const stock = S.turnoData?.stock || [];
     if (tid) await loadRegistosMovimentosSection(tid, stock, !!S.turnoCanEdit);
   }
-  if (name === 'vendas' || name === 'pedidos' || name === 'caixa') {
+  if (name === 'vendas' || name === 'pedidos' || name === 'caixa' || junto) {
     const tid = S.turnoData?.id;
     if (tid) await loadVendasMenu(tid, !!S.turnoCanEdit);
   }

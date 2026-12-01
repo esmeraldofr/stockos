@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="pt" data-stockos-ui="2026-12-01-sem-checklist">
+<html lang="pt" data-stockos-ui="2026-12-01-trocas-baixar">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
@@ -12608,7 +12608,7 @@ function ptSecFino() {
   return `<div style="font-size:12px;color:#94a3b8;margin-bottom:8px">Vasilhame ${fmtNum(c.tara)} kg · barril selado ${fmtNum(c.cheio)} kg · barril do meio ${FINO_KG_BARRIL_MEIO} kg · copo ${fmtNum(c.kg_copo)} kg (admin). Os pedidos de Fino (copos) entram em «Pedidos».</div>
     <div style="font-weight:700;color:#cbd5e1;margin:4px 0 6px">🛢️ Troca de barril${trocasJa ? ` <span style="font-weight:400;color:#94a3b8">(${trocasJa} já registada${trocasJa === 1 ? '' : 's'})</span>` : ''}</div>
     <div style="margin-bottom:4px"><label style="${PT_LBL}">Quantas vezes o barril foi trocado neste turno (o que sai está vazio, o que entra é novo)</label>
-      <input type="number" min="${trocasJa}" step="1" inputmode="numeric" data-pt="fino-trocas" value="${escapeHtml(String(PT.trocasTotal !== '' && PT.trocasTotal != null ? PT.trocasTotal : trocasJa))}" style="${PT_IN}"></div>
+      <input type="number" min="0" step="1" inputmode="numeric" data-pt="fino-trocas" value="${escapeHtml(String(PT.trocasTotal !== '' && PT.trocasTotal != null ? PT.trocasTotal : trocasJa))}" style="${PT_IN}"></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px">
       ${Number.isFinite(encFolha)
         ? `<div><label style="${PT_LBL}">⚖️ Peso do barril encontrado (kg) — do turno anterior</label><input type="number" value="${encFolha}" disabled style="${PT_IN};opacity:.7"></div>`
@@ -12815,8 +12815,8 @@ function ptValidar() {
     if ((p.linhas || []).some((l) => (l.produto_id && !((ptNum(l.qtd) || 0) > 0)) || (!l.produto_id && (ptNum(l.qtd) || 0) > 0))) erros.push(`Pedido ${i + 1}: há uma linha com produto sem quantidade (ou o contrário).`);
   });
   const cf = finoCfg();
-  if (PT.trocasTotal !== '' && PT.trocasTotal != null && (ptNum(PT.trocasTotal) == null || ptNum(PT.trocasTotal) < ptTrocasJa()))
-    erros.push(`Fino Barril: já há ${ptTrocasJa()} troca(s) registada(s) — o número de trocas não pode ser menor.`);
+  if (PT.trocasTotal !== '' && PT.trocasTotal != null && (ptNum(PT.trocasTotal) == null || ptNum(PT.trocasTotal) < 0))
+    erros.push('Fino Barril: número de trocas inválido.');
   PT.trocas.forEach((t, i) => {
     if (PT.done[t.ref]) return;
     if (!ptFinoBarril()) erros.push('Troca de barril: não há produto «Fino Barril».');
@@ -12880,6 +12880,11 @@ async function ptGravar() {
     }
     // 3b. Trocas de barril (mesmos registos do botão 🛢️ Troca de barril).
     const fb = ptFinoBarril(), selado = ptBarrilSelado();
+    const totalTrocas = PT.trocasTotal === '' || PT.trocasTotal == null ? null : Math.round(ptNum(PT.trocasTotal) || 0);
+    if (fb && totalTrocas != null && totalTrocas < ptTrocasJa()) {
+      passo('A remover trocas de barril…');
+      await removerUltimasTrocasBarril(tid, ptTrocasJa() - totalTrocas, await api('GET', `/turnos/${tid}/entradas`), fb.id);
+    }
     for (const tr of PT.trocas) {
       if (PT.done[tr.ref]) continue;
       passo('A gravar trocas de barril…');
@@ -13480,6 +13485,19 @@ async function guardarFinoDesperdicio(valor) {
 }
 /** 🛢️ Troca de barril a partir dos campos do cartão do Fino (Caixa):
  *  valida e grava os mesmos registos do «Preencher turno». */
+/** Remove as n trocas de barril mais recentes do turno: a entrada do barril
+ *  novo no Fino Barril e o consumo do barril selado correspondente. */
+async function removerUltimasTrocasBarril(turnoId, n, entradas, fbId) {
+  const lista = Array.isArray(entradas) ? entradas : [];
+  const recentes = (a, b) => new Date(b.criado_em || 0) - new Date(a.criado_em || 0) || (parseInt(b.id, 10) || 0) - (parseInt(a.id, 10) || 0);
+  const trocas = lista.filter((r) => String(r.produto_id) === String(fbId) && r.tipo !== 'tirar'
+    && /^(Barril novo|Barril USADO a entrar|TROCA::)/.test(String(r.notas || ''))).sort(recentes);
+  const consumos = lista.filter((r) => r.tipo === 'tirar' && /^CONSUMO::Troca de barril/.test(String(r.notas || ''))).sort(recentes);
+  for (let i = 0; i < n && i < trocas.length; i++) {
+    await api('DELETE', `/turnos/${encodeURIComponent(turnoId)}/entradas/${encodeURIComponent(trocas[i].id)}`);
+    if (consumos[i]) await api('DELETE', `/turnos/${encodeURIComponent(turnoId)}/entradas/${encodeURIComponent(consumos[i].id)}`);
+  }
+}
 let __trocaBarrilAGravar = false;
 async function registarTrocaBarrilCampos() {
   // Um registo de cada vez (Enter + sair do campo disparam dois «change»).
@@ -13495,10 +13513,24 @@ async function registarTrocaBarrilCamposAgora() {
   const r = relatorioFinoBarril(t);
   const ja = r ? r.trocas : 0;
   const total = Math.round(parseFloat(String((document.getElementById('tc-total') || {}).value || '').replace(',', '.')));
-  if (!Number.isFinite(total) || total < 0 || total < ja) {
-    // Grava sozinho como os outros campos: valor inválido volta ao registado.
-    turnoMsgErr(total < ja ? `Já há ${ja} troca(s) registada(s) neste turno — o número não pode ser menor.` : 'Indica o número de trocas.');
+  if (!Number.isFinite(total) || total < 0) {
+    turnoMsgErr('Indica o número de trocas.');
     renderRelatorioFino();
+    return;
+  }
+  // Número menor: remove as últimas trocas registadas (como os outros
+  // campos, o valor escrito passa a ser o do turno).
+  if (total < ja) {
+    turnoMsgPending(`A remover ${ja - total} troca(s) de barril…`);
+    try {
+      const rows = await api('GET', `/turnos/${t.id}/entradas`);
+      await removerUltimasTrocasBarril(t.id, ja - total, rows, fbRow.produto_id);
+      turnoMsgOk(`${ja - total} troca(s) de barril removida(s).`);
+      setTimeout(() => turnoMsgIdle(), 2000);
+    } catch (e) {
+      turnoMsgErr(/permiss|403|admin|gestor/i.test(String(e.message)) ? 'Só o admin ou o gestor podem baixar o número de trocas.' : e.message);
+    }
+    await loadTurno();
     return;
   }
   const novas = total - ja;
@@ -13621,7 +13653,7 @@ function renderRelatorioFino() {
   // 🛢️ Troca de barril: só o nº de trocas (o que sai está vazio, o que entra é novo).
   const trocaHtml = S.turnoCanEdit ? `<div style="border:1px solid #334155;border-radius:10px;padding:10px;margin-bottom:12px">
       <label style="${LB}">🛢️ Quantas vezes o barril foi trocado neste turno <span style="color:#64748b">(sai vazio, entra novo)</span></label>
-      <input type="number" id="tc-total" min="${r.trocas}" step="1" inputmode="numeric" value="${r.trocas}" onchange="runAction(event, registarTrocaBarrilCampos)" style="${IN}">
+      <input type="number" id="tc-total" min="0" step="1" inputmode="numeric" value="${r.trocas}" onchange="runAction(event, registarTrocaBarrilCampos)" style="${IN}">
     </div>` : '';
   // 🛢️ Barris selados (novos, por usar): Encontrado + Entradas − usados nas
   // trocas − perdas = Deixado. Vem da linha do barril selado na folha.
